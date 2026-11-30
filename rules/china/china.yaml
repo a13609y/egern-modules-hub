@@ -1,7 +1,7 @@
 # 中国规则集（Egern rule_set）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · gaoyifan/china-operator-ip
-# 后缀 8348 / 精确 79 / 关键词 0 / 正则 3
+# 后缀 8351 / 精确 79 / 关键词 0 / 正则 3
 # IPv4 6226 段 / IPv6 3444 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
@@ -70,8 +70,6 @@ domain_suffix_set:
   - 123912.com
   - 123952.com
   - 123957.com
-  - 123juzi.com
-  - 123juzi.net
   - 123pan.cn
   - 123pan.com
   - 123panpay.com
@@ -665,6 +663,7 @@ domain_suffix_set:
   - alibabacloud.com.my
   - alibabacloud.com.sg
   - alibabacloud.com.tw
+  - alibabacloudsso.com
   - alibabacorp.com
   - alibabadesign.com
   - alibabadns.com
@@ -1676,6 +1675,8 @@ domain_suffix_set:
   - chatglm.cn
   - chatqidian.cn
   - chatqidian.net
+  - chatterfly.cn
+  - chatterflycdn.com
   - chattext.cn
   - chatwrite.net
   - chatxiaoxiang.com
@@ -3160,6 +3161,7 @@ domain_suffix_set:
   - gitdrone.cn
   - gitee.com
   - gitee.io
+  - giteeusercontent.com
   - gitv.cn
   - gitv.tv
   - gjgbdszt.cn
@@ -7533,6 +7535,7 @@ domain_suffix_set:
   - woozooo.com
   - woread.com.cn
   - workbuddy.cn
+  - workbuddy.host
   - workercn.cn
   - worktile.com
   - worldofship.cn
