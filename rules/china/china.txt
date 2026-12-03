@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8433 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4133 / IPv6 1269
+# 后缀 8444 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4133 / IPv6 1286
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -1160,6 +1160,7 @@ DOMAIN-SUFFIX,bjctyiptv.cn
 DOMAIN-SUFFIX,bjd.com.cn
 DOMAIN-SUFFIX,bjinfobank.com
 DOMAIN-SUFFIX,bjnews.com.cn
+DOMAIN-SUFFIX,bjsubway.com
 DOMAIN-SUFFIX,bjyouth.net
 DOMAIN-SUFFIX,bkapigw.com
 DOMAIN-SUFFIX,bkapps.com
@@ -2224,6 +2225,7 @@ DOMAIN-SUFFIX,ctripgslb.net
 DOMAIN-SUFFIX,ctripteam.com
 DOMAIN-SUFFIX,ctsbw.com
 DOMAIN-SUFFIX,ctsec.com
+DOMAIN-SUFFIX,cttic.cn
 DOMAIN-SUFFIX,ctvpost.com
 DOMAIN-SUFFIX,ctwcdn.cn
 DOMAIN-SUFFIX,ctxcdn.cn
@@ -3130,6 +3132,7 @@ DOMAIN-SUFFIX,gcores.com
 DOMAIN-SUFFIX,gdctyiptv.cn
 DOMAIN-SUFFIX,gdjdxy.com
 DOMAIN-SUFFIX,gdliontech.com
+DOMAIN-SUFFIX,gdpass.com
 DOMAIN-SUFFIX,gdrc.com
 DOMAIN-SUFFIX,gdtimg.com
 DOMAIN-SUFFIX,geekbang.org
@@ -3336,6 +3339,10 @@ DOMAIN-SUFFIX,gzcqs.com
 DOMAIN-SUFFIX,gzctyiptv.cn
 DOMAIN-SUFFIX,gzjkoa.com
 DOMAIN-SUFFIX,gzlzfm.com
+DOMAIN-SUFFIX,gzmtr.cc
+DOMAIN-SUFFIX,gzmtr.cn
+DOMAIN-SUFFIX,gzmtr.com
+DOMAIN-SUFFIX,gzmtrticket.com
 DOMAIN-SUFFIX,gztv.com
 DOMAIN-SUFFIX,gzurl.cn
 DOMAIN-SUFFIX,gzwanju.com
@@ -4770,6 +4777,7 @@ DOMAIN-SUFFIX,lingkou.com
 DOMAIN-SUFFIX,lingkou.xyz
 DOMAIN-SUFFIX,linglong.space
 DOMAIN-SUFFIX,linglonglife.com
+DOMAIN-SUFFIX,lingnanpass.com
 DOMAIN-SUFFIX,lingshoujia.com
 DOMAIN-SUFFIX,lingxigames.com
 DOMAIN-SUFFIX,lingxing.com
@@ -6173,6 +6181,7 @@ DOMAIN-SUFFIX,shengyizhuanjia.com
 DOMAIN-SUFFIX,shenjing.com
 DOMAIN-SUFFIX,shenmayouxi.com
 DOMAIN-SUFFIX,shenzhenair.com
+DOMAIN-SUFFIX,shenzhenmc.com
 DOMAIN-SUFFIX,shenzhentong.com
 DOMAIN-SUFFIX,sheui.com
 DOMAIN-SUFFIX,shfft.com
@@ -6529,6 +6538,7 @@ DOMAIN-SUFFIX,szhdy.com
 DOMAIN-SUFFIX,szhk.com
 DOMAIN-SUFFIX,szjlc.cn
 DOMAIN-SUFFIX,szlcsc.com
+DOMAIN-SUFFIX,szmc.net
 DOMAIN-SUFFIX,sznews.com
 DOMAIN-SUFFIX,szpgm.com
 DOMAIN-SUFFIX,szse.cn
@@ -8061,6 +8071,7 @@ DOMAIN-SUFFIX,youzhiyouxing.com
 DOMAIN-SUFFIX,youzu.com
 DOMAIN-SUFFIX,yowhale.com
 DOMAIN-SUFFIX,yoyojie.com
+DOMAIN-SUFFIX,yoyoticket.com
 DOMAIN-SUFFIX,yoyou.com
 DOMAIN-SUFFIX,ypppt.com
 DOMAIN-SUFFIX,yqb.com
@@ -13480,38 +13491,55 @@ IP-CIDR6,2408:8409:9da0::/43,no-resolve
 IP-CIDR6,2408:8409:a9a0::/43,no-resolve
 IP-CIDR6,2408:8409:b5a0::/43,no-resolve
 IP-CIDR6,2408:840d:40::/43,no-resolve
+IP-CIDR6,2408:840d:240::/43,no-resolve
 IP-CIDR6,2408:840d:440::/43,no-resolve
 IP-CIDR6,2408:840d:d40::/43,no-resolve
+IP-CIDR6,2408:840d:f40::/43,no-resolve
 IP-CIDR6,2408:840d:1140::/43,no-resolve
 IP-CIDR6,2408:840d:1a40::/43,no-resolve
+IP-CIDR6,2408:840d:1c40::/43,no-resolve
 IP-CIDR6,2408:840d:1e40::/43,no-resolve
 IP-CIDR6,2408:840d:2740::/43,no-resolve
+IP-CIDR6,2408:840d:2940::/43,no-resolve
 IP-CIDR6,2408:840d:2b40::/43,no-resolve
 IP-CIDR6,2408:840d:3440::/43,no-resolve
+IP-CIDR6,2408:840d:3640::/43,no-resolve
 IP-CIDR6,2408:840d:3840::/43,no-resolve
 IP-CIDR6,2408:840d:4e40::/43,no-resolve
+IP-CIDR6,2408:840d:5040::/43,no-resolve
 IP-CIDR6,2408:840d:5240::/43,no-resolve
 IP-CIDR6,2408:840d:5b40::/43,no-resolve
+IP-CIDR6,2408:840d:5d40::/43,no-resolve
 IP-CIDR6,2408:840d:5f40::/43,no-resolve
 IP-CIDR6,2408:840d:6840::/43,no-resolve
+IP-CIDR6,2408:840d:6a40::/43,no-resolve
 IP-CIDR6,2408:840d:6c40::/43,no-resolve
 IP-CIDR6,2408:840d:7540::/43,no-resolve
+IP-CIDR6,2408:840d:7740::/43,no-resolve
 IP-CIDR6,2408:840d:7940::/43,no-resolve
 IP-CIDR6,2408:840d:8240::/43,no-resolve
+IP-CIDR6,2408:840d:8440::/43,no-resolve
 IP-CIDR6,2408:840d:8640::/43,no-resolve
 IP-CIDR6,2408:840d:8f40::/43,no-resolve
+IP-CIDR6,2408:840d:9140::/43,no-resolve
 IP-CIDR6,2408:840d:9340::/43,no-resolve
 IP-CIDR6,2408:840d:9c40::/43,no-resolve
+IP-CIDR6,2408:840d:9e40::/43,no-resolve
 IP-CIDR6,2408:840d:a040::/43,no-resolve
 IP-CIDR6,2408:840d:a940::/43,no-resolve
+IP-CIDR6,2408:840d:ab40::/43,no-resolve
 IP-CIDR6,2408:840d:ad40::/43,no-resolve
 IP-CIDR6,2408:840d:b640::/43,no-resolve
+IP-CIDR6,2408:840d:b840::/43,no-resolve
 IP-CIDR6,2408:840d:ba40::/43,no-resolve
 IP-CIDR6,2408:840d:c340::/43,no-resolve
+IP-CIDR6,2408:840d:c540::/43,no-resolve
 IP-CIDR6,2408:840d:c740::/43,no-resolve
 IP-CIDR6,2408:840d:d040::/43,no-resolve
+IP-CIDR6,2408:840d:d240::/43,no-resolve
 IP-CIDR6,2408:840d:d440::/43,no-resolve
 IP-CIDR6,2408:840d:dd40::/43,no-resolve
+IP-CIDR6,2408:840d:de40::/43,no-resolve
 IP-CIDR6,2408:8806:40::/43,no-resolve
 IP-CIDR6,2408:8844::/43,no-resolve
 IP-CIDR6,2408:8844:40::/43,no-resolve

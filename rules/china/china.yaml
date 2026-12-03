@@ -1,8 +1,8 @@
 # 中国规则集（Egern rule_set）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · gaoyifan/china-operator-ip
-# 后缀 8433 / 精确 79 / 关键词 0 / 正则 3
-# IPv4 4133 段 / IPv6 1269 段
+# 后缀 8444 / 精确 79 / 关键词 0 / 正则 3
+# IPv4 4133 段 / IPv6 1286 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
 no_resolve: true
@@ -1166,6 +1166,7 @@ domain_suffix_set:
   - bjd.com.cn
   - bjinfobank.com
   - bjnews.com.cn
+  - bjsubway.com
   - bjyouth.net
   - bkapigw.com
   - bkapps.com
@@ -2230,6 +2231,7 @@ domain_suffix_set:
   - ctripteam.com
   - ctsbw.com
   - ctsec.com
+  - cttic.cn
   - ctvpost.com
   - ctwcdn.cn
   - ctxcdn.cn
@@ -3136,6 +3138,7 @@ domain_suffix_set:
   - gdctyiptv.cn
   - gdjdxy.com
   - gdliontech.com
+  - gdpass.com
   - gdrc.com
   - gdtimg.com
   - geekbang.org
@@ -3342,6 +3345,10 @@ domain_suffix_set:
   - gzctyiptv.cn
   - gzjkoa.com
   - gzlzfm.com
+  - gzmtr.cc
+  - gzmtr.cn
+  - gzmtr.com
+  - gzmtrticket.com
   - gztv.com
   - gzurl.cn
   - gzwanju.com
@@ -4776,6 +4783,7 @@ domain_suffix_set:
   - lingkou.xyz
   - linglong.space
   - linglonglife.com
+  - lingnanpass.com
   - lingshoujia.com
   - lingxigames.com
   - lingxing.com
@@ -6179,6 +6187,7 @@ domain_suffix_set:
   - shenjing.com
   - shenmayouxi.com
   - shenzhenair.com
+  - shenzhenmc.com
   - shenzhentong.com
   - sheui.com
   - shfft.com
@@ -6535,6 +6544,7 @@ domain_suffix_set:
   - szhk.com
   - szjlc.cn
   - szlcsc.com
+  - szmc.net
   - sznews.com
   - szpgm.com
   - szse.cn
@@ -8067,6 +8077,7 @@ domain_suffix_set:
   - youzu.com
   - yowhale.com
   - yoyojie.com
+  - yoyoticket.com
   - yoyou.com
   - ypppt.com
   - yqb.com
@@ -13497,38 +13508,55 @@ ip_cidr6_set:
   - 2408:8409:a9a0::/43
   - 2408:8409:b5a0::/43
   - 2408:840d:40::/43
+  - 2408:840d:240::/43
   - 2408:840d:440::/43
   - 2408:840d:d40::/43
+  - 2408:840d:f40::/43
   - 2408:840d:1140::/43
   - 2408:840d:1a40::/43
+  - 2408:840d:1c40::/43
   - 2408:840d:1e40::/43
   - 2408:840d:2740::/43
+  - 2408:840d:2940::/43
   - 2408:840d:2b40::/43
   - 2408:840d:3440::/43
+  - 2408:840d:3640::/43
   - 2408:840d:3840::/43
   - 2408:840d:4e40::/43
+  - 2408:840d:5040::/43
   - 2408:840d:5240::/43
   - 2408:840d:5b40::/43
+  - 2408:840d:5d40::/43
   - 2408:840d:5f40::/43
   - 2408:840d:6840::/43
+  - 2408:840d:6a40::/43
   - 2408:840d:6c40::/43
   - 2408:840d:7540::/43
+  - 2408:840d:7740::/43
   - 2408:840d:7940::/43
   - 2408:840d:8240::/43
+  - 2408:840d:8440::/43
   - 2408:840d:8640::/43
   - 2408:840d:8f40::/43
+  - 2408:840d:9140::/43
   - 2408:840d:9340::/43
   - 2408:840d:9c40::/43
+  - 2408:840d:9e40::/43
   - 2408:840d:a040::/43
   - 2408:840d:a940::/43
+  - 2408:840d:ab40::/43
   - 2408:840d:ad40::/43
   - 2408:840d:b640::/43
+  - 2408:840d:b840::/43
   - 2408:840d:ba40::/43
   - 2408:840d:c340::/43
+  - 2408:840d:c540::/43
   - 2408:840d:c740::/43
   - 2408:840d:d040::/43
+  - 2408:840d:d240::/43
   - 2408:840d:d440::/43
   - 2408:840d:dd40::/43
+  - 2408:840d:de40::/43
   - 2408:8806:40::/43
   - 2408:8844::/43
   - 2408:8844:40::/43
