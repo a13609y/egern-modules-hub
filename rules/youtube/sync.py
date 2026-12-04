@@ -76,30 +76,31 @@ BUNDLE_SRC = {v[0]: v[1] for v in BUNDLE.values()}
 # youtube.single.response 去掉 youtubei/v1/next：next 是刷视频时的推荐流热路径，
 # 拦它会让 next 响应的去广告/UI 处理后置到播放链路上，影响流畅度；player/browse 等路径照旧。
 DROP_MATCH_ALTS = {"youtube.single.response": ("next",)}
-# 用户设备验证有效、并被用户点名「用这个吧」的 OAD 规则组合（2026-11-24 真机反馈「很丝滑」）：
-# 只做**一处**特例变换，就是上游那条 googlevideo 的 OAD 空体 respond。该组合来自用户本地测试模块
-# （窄匹配 + http://reject-video/ 空 MP4），两项改动是同一次真机测试一起跑出来的：窄匹配（排除
-# dclk_video_ads / videoplayback / initplayback，且要求参数边界 [?&]oad(?:=|&|$)）+ 拒绝响应用
-# 空 MP4 http://reject-video/（不是 404、不是 200 空体）。无法断言哪一项单独生效，故整体上线、
-# 不拆分；用户明确选择本组合，按此发布，不做二次改写。
-# 已知副作用（接受）：窄匹配会放过上述三类 URL 上的 OAD 变体、以及非 googlevideo 主机上的 OAD
-# 请求，这部分边缘广告可能不被拦截（README 已如实标注）。
-# 上游那条 match 必须逐字等于 OAD_UPSTREAM_MATCH 才允许变换；结构不符/条数不为 1 一律硬失败。
-# 上游这条 match 只认这两份**已知**字面量（都实测存在过）；改成别的写法即硬失败、需人工复核：
-#   old = 6cb7c889 一代（未排除 initplayback，动作 respond 200）
-#   new = bd717c54 一代（排除 initplayback，动作改空体 respond 404）
+# OAD 规则：上游那条 googlevideo 的 &oad 空体 respond 有且仅有一处特例变换。
+# 2026-11-24 曾按一次真机测试的反馈改成「窄匹配 + http://reject-video/ 空 MP4」；用户随后反馈
+# **窄匹配会漏广告**（排除 dclk_video_ads/videoplayback/initplayback + 强制参数边界，会把一部分
+# OAD 变体放过），明确要求改回宽匹配。故正式模块恢复为用户指定的测试版
+# /var/minis/workspace/youtube-oad-reject-404-test.yaml 里的两行：
+#   宽匹配 ^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?)).+&oad
+#   拒绝方式 http://reject/（空 404 响应）
+# 已知副作用（接受）：宽匹配会命中 initplayback / videoplayback 之外的携带 oad 的请求
+# （含 initplayback 上的 oad），若再次出现起播卡顿，可按 README 的说明回退到窄匹配 + 空 MP4。
+# 上游那条 match 必须逐字等于 OAD_UPSTREAM_MATCHES 里的已知字面量才允许变换；
+# 结构不符 / 条数不为 1 一律硬失败（写盘之前），未知形状不写盘。
+# 上游这条 match 只认这两份**已知**字面量（都实测存在过）：
+#   f1987457 一代（未排除 initplayback，动作空体 respond 404）
+#   bd717c54 一代（排除 initplayback，动作空体 respond 404）
 # 每份已知字面量允许的空体 respond 状态码集合（上游曾在同一 match 上换过 200/404 动作）：
-#   未排除 initplayback 一代：200（6cb7c889）→ 404（f198745，2026-11-25 上游回退写法并改 404，
-#                             本次 sync 因绑定单值 200 而硬失败，故放宽为该字面量已知的 {200,404}）
+#   未排除 initplayback 一代：200（6cb7c889）→ 404（f1987457）
 #   排除 initplayback 一代：404（bd717c54）→ 200（更早版本）
-# 输出与上游动作无关：恒为本模块实测定下的 OAD_MATCH + reject-video，故动作在已知集合内即放行。
+# 输出与上游动作无关：恒为本模块维护者指定的宽匹配 + http://reject/，动作在已知集合内即放行。
 OAD_UPSTREAM_MATCHES = {
     r"^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?)).+&oad": (200, 404),
     r"^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?|initplayback)).+&oad": (404, 200),
 }
 OAD_UPSTREAM_MATCH = next(iter(OAD_UPSTREAM_MATCHES))  # 兼容旧引用：见 OAD_UPSTREAM_MATCHES
-OAD_MATCH = r"^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(?:dclk_video_ads|videoplayback\?|initplayback\?)).*[?&]oad(?:=|&|$)"
-OAD_LOCATION = "http://reject-video/"  # 空 MP4：播放器立即走失败分支，不进解码（已真机实测顺畅）
+OAD_MATCH = r"^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?)).+&oad"
+OAD_LOCATION = "http://reject/"  # 空 404：按用户指定测试版，宽匹配 + 空响应
 # 上游允许的外联主机（字幕翻译是唯一的出站请求）；出现新主机即人工复核
 ALLOWED_HOSTS = {"translate.googleapis.com"}
 
@@ -178,8 +179,8 @@ def fetch_source(key: str, shas: dict) -> str:
 def convert_rewrites(entries: list) -> list:
     """上游统一 rewrites（redirect/respond）→ 官方文档化的 url_rewrites。
 
-    唯一特例：恰好一条 OAD googlevideo rewrite（match 逐字等于 OAD_UPSTREAM_MATCH、
-    动作为空体 respond 200/404）换成用户真机实测顺畅的组合（OAD_MATCH 窄匹配 + http://reject-video/ 空 MP4）。
+    唯一特例：恰好一条 OAD googlevideo rewrite（match 逐字等于 OAD_UPSTREAM_MATCHES 的已知字面量、
+    动作为空体 respond 200/404）换成用户指定的宽匹配 + http://reject/ 空 404（OAD_MATCH + OAD_LOCATION）。
     条数不为 1、或那条动作结构不符 → 硬失败（调用点在写盘之前，故不写任何文件）。
     其余 respond 200 空体规则仍走通用映射 -> http://reject-200/，本特例不影响它们。
     """
@@ -192,7 +193,7 @@ def convert_rewrites(entries: list) -> list:
         if e.get("match") in OAD_UPSTREAM_MATCHES:
             r = a.get("respond") if isinstance(a.get("respond"), dict) else None
             # 上游这条 OAD 规则的动作形状随版本变过（200 空体 / 404 空体），逐字绑定到 match 字面量，
-            # 两种都视为「上游 OAD 规则」基线，输出统一换成用户实测顺畅的 http://reject-video/。
+            # 两种都视为「上游 OAD 规则」基线，输出统一换成用户指定的宽匹配 + http://reject/ 空 404。
             allowed = OAD_UPSTREAM_MATCHES[e["match"]]
             if r is None or r.get("body") or r.get("headers") or r.get("status") not in allowed:
                 raise SystemExit(
@@ -370,10 +371,10 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
             "# 上游统一 rewrites 的 {n} 条已逐条转成官方文档化的 url_rewrites（reject-200 / 重定向）。\n"
             "# 上游脚本 match 有一处生成期裁剪：youtube.single.response 去掉 youtubei/v1/next（{drop}），\n"
             "#   即 next 响应不再被拦截/处理，player、browse 等其他路径照旧；上游脚本正文未改。\n"
-            "# OAD 规则（上游 Googlevideo 的 &oad 空体 respond，状态码 200/404 均见过）有且仅有一处特例：换成用户真机实测\n"
-            "#   「丝滑」并明确选用的组合 —— 窄匹配 [?&]oad(?:=|&|$) 且排除 videoplayback/initplayback/\n"
-            "#   dclk_video_ads，拒绝方式改空 MP4 http://reject-video/（原为 http://reject-200/）；其余 respond 200 规则不变。\n"
-            "#   已知代价：窄匹配会放过上述三类 URL 上的 oad 变体，边缘广告覆盖可能减少。\n"
+            "# OAD 规则（上游 Googlevideo 的 &oad 空体 respond，状态码 200/404 均见过）有且仅有一处特例：\n"
+            "#   换成宽匹配 ^https?:\\/\\/[\\w-]+\\.googlevideo\\.com\\/(?!(dclk_video_ads|videoplayback\\?)).+&oad\n"
+            "#   + http://reject/ 空 404（窄匹配会漏广告，按用户要求改回宽匹配）；其余 respond 200 规则不变。\n"
+            "#   已知副作用：宽匹配会命中 initplayback/videoplayback 之外的 oad 请求，若起播卡顿可回退窄匹配。\n"
             .format(m=shas["IBL3ND/module"], m8=shas["IBL3ND/module"][:8],
                     j=shas["IBL3ND/js"], j8=shas["IBL3ND/js"][:8],
                     lock=LOCK_NAME, n=n_rw,
@@ -386,27 +387,32 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
 
 
 def _assert_oad(d: dict) -> None:
-    """OAD 规则不漂移：输出正则/location 与用户实测顺畅并选用的测试版逐字一致，正负样本都对。"""
+    """OAD 规则不漂移：输出正则/location 与用户指定测试版（宽匹配 + 空 404）逐字一致，正负样本都对。"""
     rws = [r for r in d["url_rewrites"] if "googlevideo" in r["match"] and "oad" in r["match"]]
     assert len(rws) == 1, f"OAD url_rewrites 条数为 {len(rws)}，期望 1"
     r = rws[0]
     assert r["match"] == OAD_MATCH, f"OAD match 漂移: {r['match']!r}"
     assert r["location"] == OAD_LOCATION, f"OAD location 漂移: {r['location']!r}"
-    assert "status_code" not in r, "OAD 规则不应带 status_code（http://reject-video/ 本身即空 MP4 响应）"
+    assert "status_code" not in r, "OAD 规则不应带 status_code（http://reject/ 本身即空 404）"
+    assert r["location"] == "http://reject/", f"OAD location 不是空 404 reject/: {r['location']!r}"
     rx = re.compile(r["match"])
     g = "https://rr1---sn-abc.googlevideo.com/"
-    assert r["location"] == "http://reject-video/", f"OAD location 不是空 MP4 reject-video: {r['location']!r}"
-    pos = [g + "abc?oad=1", g + "abc?x=1&oad", g + "abc?x=1&oad&y=2", g + "abc?x=1&yt=1&oad=9",
-           g + "videoplaybackx?oad=1"]
-    neg = [g + "videoplayback?id=1&oad=1", g + "videoplayback?x=1&oad=1",
-           g + "initplayback?x=1&oad=1", g + "dclk_video_ads?oad=1",
-           g + "abc?x=1&oadd=2", g + "abc?x=1&load=1", g + "abc?x=1&oad_id=2"]
+    # 宽匹配语义：普通 &oad、initplayback 上的 oad、videoplayback 之外的任意 &oad 都应命中
+    pos = [g + "abc?x=1&oad=1", g + "abc?x=1&oad", g + "abc?x=1&oad&y=2", g + "abc?x=1&yt=1&oad=9",
+           g + "initplayback?x=1&oad=1", g + "videoplaybackx?oad=0&oad=1", g + "abc?x=1&oadd=2"]
+    # 仍排除：dclk_video_ads 探针、纯 videoplayback 分片（即使带 oad）、host 不匹配
+    neg = [g + "dclk_video_ads?oad=1", g + "dclk_video_ads?x=1&oad=1",
+           g + "videoplayback?id=1&oad=1", g + "videoplayback?x=1&oad=1",
+           "https://www.youtube.com/abc?x=1&oad=1", g + "abc?x=1&load=1"]
     for u in pos:
-        assert rx.match(u), f"OAD 正则漏匹配正常 oad 请求: {u}"
+        assert rx.match(u), f"OAD 正则漏匹配应命中的 oad 请求: {u}"
     for u in neg:
-        assert not rx.match(u), f"OAD 正则误匹配（应排除/需参数边界）: {u}"
-    # 收窄确实生效：上游旧写法会放过的 &oadd= 边界情况，新写法不放过
-    assert re.compile(OAD_UPSTREAM_MATCH).match(neg[4]), "上游旧 OAD 写法不再匹配 &oadd（基线变化，需复核）"
+        assert not rx.match(u), f"OAD 正则误匹配（应排除 dclk_video_ads / 纯 videoplayback / 非 googlevideo）: {u}"
+    # 宽匹配回归：上一版窄匹配的排除项里，initplayback 的 oad 现在必须命中（否则就是漏广告回退）
+    narrow = re.compile(r"^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(?:dclk_video_ads|videoplayback\?|initplayback\?)).*[?&]oad(?:=|&|$)")
+    assert not narrow.match(pos[4]), "窄匹配样本自检异常（initplayback 应被窄匹配排除）"
+    assert rx.match(pos[4]), "宽匹配必须命中 initplayback 上的 oad（窄匹配漏广告点）"
+    assert rx.match(pos[0]) and narrow.match(pos[0]), "普通 &oad 应被窄/宽两版都命中（基线样本）"
 
 
 def verify(text: str, bundles: dict, out: dict, js: dict, n_rw: int) -> None:

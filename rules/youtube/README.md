@@ -75,44 +75,47 @@ Egern → 工具 → 模块 → `+` → 粘贴上面的地址。模块需要 MIT
   这里落到**已可核实**的 `url_rewrites`。若官方日后发布统一 `rewrites` 的 schema 页与示例，
   只需把 `sync.py` 的 `convert_rewrites()` 改成一对一映射（9 条上游改写已在该函数里逐条校验）。
 
-### OAD 规则：唯一一处生成期特例（用户真机实测顺畅，用户明确选用）
+### OAD 规则：唯一一处生成期特例（宽匹配 + 空 404）
 
-上游 9 条改写里的第二条是针对 `googlevideo.com` 的 OAD 广告请求（上游 `bd717c54` 一代为
-`(?!(dclk_video_ads|videoplayback\?|initplayback)).+&oad` + 空体 `respond` 404；上一代 `6cb7c889`
-为 `.+&oad` + 空体 `respond` 200，两代都认，见 `sync.py` 的 `OAD_UPSTREAM_MATCHES`）。
+上游 9 条改写里的第二条是针对 `googlevideo.com` 的 OAD 广告请求（上游 `f1987457` 一代为
+`(?!(dclk_video_ads|videoplayback\?)).+&oad` + 空体 `respond` 404；更早的 `bd717c54` 一代为
+`(?!(dclk_video_ads|videoplayback\?|initplayback)).+&oad` + 空体 `respond` 404，`6cb7c889` 一代
+为 `.+&oad` + 空体 `respond` 200；这三份已知字面量都认，见 `sync.py` 的 `OAD_UPSTREAM_MATCHES`）。
 
-它**不走**通用映射，由 `sync.py` 的 `convert_rewrites()` 做**唯一一处**特例变换，落地成用户在
-iPhone 上实测「很丝滑」、并明确说「用这个吧」的组合（生成物现在就是这两行）：
+它**不走**通用映射，由 `sync.py` 的 `convert_rewrites()` 做**唯一一处**特例变换，落地成用户指定的
+测试版（`youtube-oad-reject-404-test.yaml`）里那两行，生成物现在就是：
 
 ```yaml
-- match: ^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(?:dclk_video_ads|videoplayback\?|initplayback\?)).*[?&]oad(?:=|&|$)
-  location: http://reject-video/
+- match: ^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?)).+&oad
+  location: http://reject/
 ```
 
-即**窄匹配 + `http://reject-video/` 空 MP4**。两项改动是同一次真机测试一起跑出来的，无法断言
-哪一项单独生效，故作为组合整体发布、不拆分：
+即**宽匹配 + `http://reject/` 空 404 响应**：
 
-1. 匹配从「`&oad` 子串」收窄成「明确的 oad 查询参数」`[?&]oad(?:=|&|$)`（要求参数边界，
-   `&oadd=`、`&load=`、`&oad_id=` 不再误命中），并排除 `dclk_video_ads`、`videoplayback`、
-   `initplayback`（不碰广告探针、分片与起播握手）；
-2. 拒绝响应用 `http://reject-video/`（空 MP4：播放器立即走失败分支，不会把空 body 当分片解析），
-   而非 `http://reject-200/`（200 空体）或此前一版的 `http://reject/`（404 空响应）。
+1. 匹配就是上游 `f1987457` 的宽写法——只排除 `dclk_video_ads` 探针与纯 `videoplayback?` 分片，
+   **不**排除 `initplayback`、**不**要求参数边界（`&oad` 子串即可）；
+2. 拒绝方式用 `http://reject/`（空 404 响应），不再用 `http://reject-video/`（空 MP4）、也不用
+   `http://reject-200/`（200 空体）。
 
-**已知代价（如实标注）**：窄匹配天然会放过部分边缘 OAD 变体——排除列表里
-`dclk_video_ads?` / `videoplayback?` / `initplayback?` 路径上的 oad 参数，以及 `googlevideo.com`
-以外主机上的 OAD 请求，这些广告可能**不被拦截**（边缘广告覆盖减少）。这是用户看到该取舍后
-主动选择的方案（真机体感优先），本模块按其选择发布，**不擅自改回宽匹配**。
+**为什么改回宽匹配（如实记录）**：2026-11-24 曾按一次真机测试反馈改成「窄匹配（排除
+`videoplayback`/`initplayback`、要求参数边界 `[?&]oad(?:=|&|$)`）+ `http://reject-video/` 空 MP4」。
+用户随后反馈**窄匹配会漏广告**——排除项与参数边界会放过一部分 OAD 变体，因此用户明确要求把正式
+模块改回宽匹配 + 空 404（即上面这份测试版的写法）。本模块按其要求发布。
 
-**真机反馈**：2026-11-24 用户把该组合装成独立测试模块在 iPhone 上跑，反馈「很丝滑」并说
-「用这个吧」。正式模块此前是「`&oad` 宽匹配 + 200 空体」，上一轮是「窄匹配 + `http://reject/` 404」;
-本次据用户反馈把该组合正式落地。其它 3 条空体 `respond` 200 规则（`api/stats/ads`、
-`pagead|ptracking`、`api/stats/qoe?adcontext` 等）仍是 `http://reject-200/`，本特例不影响它们。
+**已知副作用（如实标注，可回退）**：宽匹配会命中 `initplayback` / `videoplayback` 之外的携带 `oad`
+的请求（包括 `initplayback` 上的 oad 请求），理论上存在影响起播的风险。若再次出现起播卡顿，可回退为
+「窄匹配 + `http://reject-video/` 空 MP4」：只需改 `sync.py` 的 `OAD_MATCH` / `OAD_LOCATION`（窄匹配写法
+见本文件 git 历史 `3e940d7`），并同步改 `_assert_oad()` 的正负样本与本节文字，然后重新生成。
+其它 3 条空体 `respond` 200 规则（`api/stats/ads`、`pagead|ptracking`、`api/stats/qoe?adcontext` 等）
+仍是 `http://reject-200/`，本特例不影响它们。
 
-**防漂移**：上游那条规则必须逐字等于 `OAD_UPSTREAM_MATCHES` 里的已知字面量、动作是对应的空体
-`respond` 200/404，且条数恰好 1；否则 `sync.py` 非零退出、**不写任何文件**。生成后
-`_assert_oad()` 断言输出正则/location 与上面逐字一致，并回归正负样本：`?oad=1`、`&oad`、
-`&oad&`、`&yt=1&oad=9` 命中；`videoplayback?`、`initplayback?`、`dclk_video_ads?`、`&oadd=`、
-`&load=`、`&oad_id=` 不命中。
+**防漂移**：上游那条规则必须逐字等于 `OAD_UPSTREAM_MATCHES` 里的**已知字面量**、动作是对应的空体
+`respond` 200/404，且条数恰好 1；否则 `sync.py` 非零退出、**不写任何文件**（未知形状绝不写盘）。
+生成后 `_assert_oad()` 断言输出正则/location 与上面逐字一致，并按**宽匹配语义**回归正负样本：
+普通 `&oad`（`?x=1&oad=1` / `&oad` / `&oad&` / `&yt=1&oad=9`）、`initplayback` 带 oad、
+`&oadd=` 等宽样本命中；`dclk_video_ads?`、纯 `videoplayback?`（即使带 oad）、非 `googlevideo`
+主机、`&load=` 不命中；并额外断言「`initplayback` 上的 oad 必须被宽匹配命中」——这正是窄匹配
+漏广告的点。
 
 ## 自动跟随上游（不需要手改任何 SHA）
 
@@ -182,8 +185,9 @@ iPhone 上实测「很丝滑」、并明确说「用这个吧」的组合（生�
 - `nativeDownload` 仍是实验性的：未设置画质时按 720p，服务器端限制可能仍生效。
 - 字幕翻译会把字幕文本发给 `translate.googleapis.com`（上游行为，未改动）。
 - 静态校验通过 ≠ 真机可用；本模块未做整模块真机回归（无设备）。已获得的真机反馈只有 OAD 规则
-  这一项：「窄匹配 + `http://reject-video/` 空 MP4」在用户 iPhone 上「很丝滑」并被明确选用；
-  该组合会放过部分边缘 OAD 变体（见上节「已知代价」）。其余开关/脚本仍未真机验证。
+  这一项：窄匹配曾被反馈「很丝滑」，但用户随后反馈**窄匹配会漏广告**，故改回「宽匹配 + 空 404」；
+  宽匹配会命中 `initplayback`/`videoplayback` 之外的 oad 请求，若出现起播卡顿可按上节说明回退。
+  其余开关/脚本仍未真机验证。
 - `youtube.single.response` 的 `match` 在生成期裁掉了 `youtubei/v1/next`（见 `sync.py` 的 `DROP_MATCH_ALTS`）。
   副作用：`next` 响应不再进入本模块脚本，基于 `next` 响应的去广告/UI 处理（如部分推荐流清理）不再生效；
   `player`、`browse`、`guide`、`log_event` 等其他路径照旧拦截。裁剪只改 YAML 的 `match`，上游脚本正文逐字节未改。
