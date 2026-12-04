@@ -9,7 +9,7 @@ manual: https://github.com/a13609y/egern-modules-hub/blob/main/rules/real-ip-dom
 icon: network
 
 # 本文件由 sync.py 自动生成，请勿手改（改了下次同步会被覆盖）。
-# 共 101 条，全部来自 GitHub 上游聚合：
+# 共 102 条，全部来自 GitHub 上游聚合：
 #   Egern 配置的 real_ip_domains + Surge 的 always-real-ip
 # 语义：这些域名不用 Fake IP，Egern 会真的去上游解析、返回真实 IP（仍走隧道）。
 # 银行 / 运营商 / 支付类不在本模块 —— 它们要进 bypass_tunnel_proxy，见 rules/lan-bypass。
@@ -27,7 +27,7 @@ real_ip_domains:
   - "localhost.sec.qq.com"
   - "xbox.ipv6.microsoft.com"
 
-  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：40 条
+  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：41 条
   - "*.*.*.srv.nintendo.net"
   - "*.*.stun.playstation.net"
   - "*.*.xboxlive.com"
@@ -55,6 +55,7 @@ real_ip_domains:
   - "*.turn.cloudflare.com"
   - "*.xbox.com"
   - "*.xboxlive.com"
+  - "captive.apple.com"
   - "detectportal.firefox.com"
   - "global.stun.twilio.com"
   - "global.turn.twilio.com"
