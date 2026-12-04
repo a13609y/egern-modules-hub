@@ -26,7 +26,7 @@ env_schema:
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
 # （改了下次同步会被覆盖）。bypass_tunnel_proxy 与 mitm 段是静态的，
 # 要改请改 sync.py 里的 BYPASS_GROUPS / MITM_GROUPS。
-# 当前：绕过 41 条 · 真实 IP 173 条 · MITM 排除 12 条
+# 当前：绕过 41 条 · 真实 IP 175 条 · MITM 排除 12 条
 # ============================================================
 
 # ============================================================
@@ -109,7 +109,7 @@ real_ip_domains:
   - "localhost.sec.qq.com"
   - "xbox.ipv6.microsoft.com"
 
-  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：40 条
+  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：41 条
   - "*.*.*.srv.nintendo.net"
   - "*.*.stun.playstation.net"
   - "*.*.xboxlive.com"
@@ -137,6 +137,7 @@ real_ip_domains:
   - "*.turn.cloudflare.com"
   - "*.xbox.com"
   - "*.xboxlive.com"
+  - "captive.apple.com"
   - "detectportal.firefox.com"
   - "global.stun.twilio.com"
   - "global.turn.twilio.com"
@@ -262,9 +263,10 @@ real_ip_domains:
   - "lancache.steamcontent.com"
   - "speedtest.cros.wr.pvp.net"
 
-  # ── 工具 / 免登录 / 其他：22 条
+  # ── 工具 / 免登录 / 其他：23 条
   - "*-update.xoyocdn.com"
   - "*.blz-contentstack.com"
+  - "*.home"
   - "*.jjvip8.com"
   - "*.myqcloud.com"
   - "*.nip.io"
