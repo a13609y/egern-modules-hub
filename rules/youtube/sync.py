@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -139,6 +140,20 @@ def fetch(url: str, api: bool = False) -> str:
         raise SystemExit(f"[FAIL] {url} 不是合法 UTF-8，拒绝处理")
 
 
+def _git_head_sha(repo: str) -> str:
+    """API 被限流时的兜底：git ls-remote 走 git 协议，不占 REST 额度、不需要 token。"""
+    try:
+        out = subprocess.run(
+            ["git", "ls-remote", f"https://github.com/{repo}.git", f"refs/heads/{BRANCH}"],
+            capture_output=True, text=True, timeout=90, check=True).stdout
+    except Exception as e:
+        raise SystemExit(f"[FAIL] git ls-remote {repo} 失败: {type(e).__name__}: {e}（不写文件，保留上一版）")
+    sha = out.split()[0].strip().lower() if out.strip() else ""
+    if not SHA_RE.fullmatch(sha):
+        raise SystemExit(f"[FAIL] git ls-remote {repo} 返回的 SHA 异常: {sha!r}")
+    return sha
+
+
 def resolve_heads(overrides: dict) -> tuple[dict, dict]:
     """解析每个上游仓库 main 的 HEAD；返回 ({repo: sha}, {repo: 审计信息})。"""
     shas, meta = {}, {}
@@ -151,13 +166,16 @@ def resolve_heads(overrides: dict) -> tuple[dict, dict]:
                     "committed_at": None}
         else:
             url = f"{API}/repos/{repo}/commits/{BRANCH}"
-            data = json.loads(fetch(url, api=True))
-            sha = str(data.get("sha") or "").lower()
-            if not SHA_RE.fullmatch(sha):
-                raise SystemExit(f"[FAIL] {repo} main 的 SHA 异常: {sha!r}")
-            committed = ((data.get("commit") or {}).get("committer") or {}).get("date")
+            try:
+                data = json.loads(fetch(url, api=True))
+                sha = str(data.get("sha") or "").lower()
+                committed = ((data.get("commit") or {}).get("committer") or {}).get("date")
+                how = f"api:repos/{repo}/commits/{BRANCH}"
+            except SystemExit as e:  # 403 rate limit 等：退回 git ls-remote
+                print(f"[WARN] {e} → 改用 git ls-remote", flush=True)
+                sha, committed, how = _git_head_sha(repo), None, f"git:ls-remote:{repo}"
             info = {"branch": BRANCH, "commit": sha,
-                    "resolved_by": f"api:repos/{repo}/commits/{BRANCH}",
+                    "resolved_by": how,
                     "committed_at": committed}
         if not SHA_RE.fullmatch(sha):
             raise SystemExit(f"[FAIL] {repo} 的 commit 不是 40 位小写 hex: {sha!r}")
