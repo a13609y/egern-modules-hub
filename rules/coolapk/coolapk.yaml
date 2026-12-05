@@ -8,7 +8,7 @@ icon: https://raw.githubusercontent.com/zirawell/R-Store/main/Res/Icon/App/coola
 # 上游模块 : https://raw.githubusercontent.com/alloflights/shadowrocket-rules/main/modules/coolapk.sgmodule
 # 上游脚本 : https://raw.githubusercontent.com/alloflights/shadowrocket-rules/main/modules/scripts/coolapk.js
 # 上游 hash : 9eaa3600f592
-# 生成时间 : 2026-11-04 06:12 UTC
+# 生成时间 : 2026-12-05 12:14 UTC
 
 # 阻断 QUIC（UDP 443）与广告域名，否则酷安走 HTTP/3 时 MITM 抓不到，脚本永远不跑
 rules:
@@ -61,7 +61,7 @@ scriptings:
       update_interval: 86400
   - http_response:
       name: coolapk_feed
-      match: '^https?:\/\/api\d*\.coolapk\.com\/v6\/(main\/(indexV\d+|dataList)|page\/dataList|feed\/(detail|replyList|index))'
+      match: '^https?:\/\/api\d*\.coolapk\.com\/v6\/(dataList(?:[/?#]|$)|main\/(indexV\d+|dataList)|page\/dataList|feed\/(detail|replyList|index))'
       script_url: https://raw.githubusercontent.com/a13609y/egern-modules/main/rules/coolapk/coolapk.js
       body_required: true
       max_size: 2097152
