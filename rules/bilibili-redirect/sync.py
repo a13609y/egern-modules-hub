@@ -12,10 +12,13 @@
 
 用法：python3 rules/bilibili-redirect/sync.py [--check]
 """
-import json, os, re, sys, urllib.request
+import json, os, re, sys, urllib.error, urllib.parse, urllib.request
 import yaml
 
-TAG_API = 'https://api.github.com/repos/Biliverse/Redirect/releases/latest'
+# 不调用 api.github.com：Actions runner 是共享出口 IP，匿名额度只有 60 次/小时，
+# 被同机房其他 job 吃光就会 403 rate limit exceeded（run #14 就是这么红的）。
+# 改成 HEAD https://github.com/<repo>/releases/latest 读 302 的 Location 取 tag，无 token、无额度。
+UPSTREAM = 'Biliverse/Redirect'
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = 'https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/bilibili-redirect'
 
@@ -40,6 +43,29 @@ def fetch(url):
     req = urllib.request.Request(url, headers={'User-Agent': 'egern-modules-hub-sync'})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.read().decode('utf-8')
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """禁止自动跟随，好让 302 的 Location 暴露出来。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def release_tag(repo):
+    """HEAD /releases/latest → 302 Location 里的 tag（不碰 REST API）。"""
+    req = urllib.request.Request(f'https://github.com/{repo}/releases/latest',
+                                 headers={'User-Agent': 'egern-modules-hub-sync'}, method='HEAD')
+    marker = '/releases/tag/'
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=60) as r:
+            loc = r.headers.get('Location', '') or ''
+            code = r.status
+    except urllib.error.HTTPError as e:
+        loc, code = e.headers.get('Location', '') or '', e.code
+    if marker in loc and 300 <= code < 400:
+        return urllib.parse.unquote(loc.rsplit(marker, 1)[1]).strip('/')
+    raise RuntimeError(f'无法从 releases/latest 解析 {repo} 的最新 tag（HTTP {code}, Location={loc!r}）')
 
 
 def candidates(desc):
@@ -169,7 +195,7 @@ def build(up_yaml, up_js, tag):
 
 def main():
     check = '--check' in sys.argv
-    tag = json.loads(fetch(TAG_API))['tag_name']
+    tag = release_tag(UPSTREAM)
     base = f'https://github.com/Biliverse/Redirect/releases/download/{tag}/'
     up_yaml, up_js = fetch(base + 'BiliBili.Redirect.yaml'), fetch(base + 'request.bundle.js')
     text, bundle, out = build(up_yaml, up_js, tag)
