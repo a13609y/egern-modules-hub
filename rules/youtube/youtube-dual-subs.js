@@ -1,5 +1,5 @@
 /*! YouTube 增强 · Egern 原生开关桥（由 rules/youtube/sync.py 生成，勿手改）
- *  内容上游：IBL3ND/js @ e11631abbc3280fc4539ceaaeacc22b693d4cda7（原始来源 Maasea/sgmodule, Apache-2.0）
+ *  内容上游：IBL3ND/js @ ac96a8198dba2e8d227daa92c77b6a54c9911be9（原始来源 Maasea/sgmodule, Apache-2.0）
  *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON；上游代码自下一行起逐字节原样。
  *  本 run 锁定的 repo/commit/sha256 见 rules/youtube/SOURCE.lock（上游一变即自动变更）。
  */

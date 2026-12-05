@@ -5,9 +5,9 @@
   "upstream": {
     "IBL3ND/js": {
       "branch": "main",
-      "commit": "e11631abbc3280fc4539ceaaeacc22b693d4cda7",
+      "commit": "ac96a8198dba2e8d227daa92c77b6a54c9911be9",
       "resolved_by": "api:repos/IBL3ND/js/commits/main",
-      "committed_at": "2026-11-30T13:35:41Z",
+      "committed_at": "2026-12-04T17:58:26Z",
       "files": [
         {
           "path": "YT-CC-ASR-Auto.js",
@@ -28,9 +28,9 @@
     },
     "IBL3ND/module": {
       "branch": "main",
-      "commit": "fd5a45fd1bf2e2e2f9a0616c9af3899ee0f802c4",
+      "commit": "634082a8b6572af2008ef9464faf79b283847eb1",
       "resolved_by": "api:repos/IBL3ND/module/commits/main",
-      "committed_at": "2026-12-01T01:13:31Z",
+      "committed_at": "2026-12-04T17:59:05Z",
       "files": [
         {
           "path": "Egern-YouTube.yaml",
@@ -47,19 +47,19 @@
   },
   "outputs": {
     "youtube-dual-subs.js": {
-      "sha256": "74372113d8b2c2f0822b06629c70a83c7b828363449569638451785c887623a5",
+      "sha256": "d21a30d82c0cbce5f8b209c545e9b3df03bdc7366171489c19dec7bebbc9d1d4",
       "bytes": 15667
     },
     "youtube-request.js": {
-      "sha256": "904b6befc2937fca9dac80682ae31b909736d1a27627fdf46a32b575a382bd22",
+      "sha256": "5f9fb1d481e63c3cc0a05d8bd4fa0aee060a2bfaeabac6c92235d83ed909df48",
       "bytes": 14011
     },
     "youtube-response.js": {
-      "sha256": "75bd1329743bca5c246ddbd5a363c6786b1071241c03236fe39ccf1619044043",
+      "sha256": "bb5af312e1dab87c56cb3488eaca4b17d58d904c914fddf7a8096fb32c2a2381",
       "bytes": 131433
     },
     "youtube.yaml": {
-      "sha256": "65b1d5c0297dbea579e7cc5d6750de2559a91a24c1d3ab039dd4542c87b874bc",
+      "sha256": "45c9c9fa3f1ff9896e8b8f5874a6ba25b6f2a4d74a272d847ce3f631d4414cbd",
       "bytes": 10034
     }
   }
