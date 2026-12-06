@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8468 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4150 / IPv6 1287
+# 后缀 8468 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4146 / IPv6 1287
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -11621,9 +11621,6 @@ IP-CIDR,117.51.160.0/23,no-resolve
 IP-CIDR,117.72.0.0/23,no-resolve
 IP-CIDR,117.72.16.0/23,no-resolve
 IP-CIDR,117.124.236.0/23,no-resolve
-IP-CIDR,117.134.198.0/23,no-resolve
-IP-CIDR,117.134.204.0/23,no-resolve
-IP-CIDR,117.134.208.0/23,no-resolve
 IP-CIDR,117.134.212.0/23,no-resolve
 IP-CIDR,117.134.218.0/23,no-resolve
 IP-CIDR,117.134.222.0/23,no-resolve
@@ -12188,7 +12185,6 @@ IP-CIDR,117.124.98.0/24,no-resolve
 IP-CIDR,117.124.231.0/24,no-resolve
 IP-CIDR,117.124.244.0/24,no-resolve
 IP-CIDR,117.124.246.0/24,no-resolve
-IP-CIDR,117.134.203.0/24,no-resolve
 IP-CIDR,117.134.239.0/24,no-resolve
 IP-CIDR,118.26.120.0/24,no-resolve
 IP-CIDR,118.26.192.0/24,no-resolve
