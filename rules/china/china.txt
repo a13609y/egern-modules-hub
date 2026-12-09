@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8468 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4144 / IPv6 1287
+# 后缀 8466 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4137 / IPv6 1287
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -5954,8 +5954,6 @@ DOMAIN-SUFFIX,qwdjapp.com
 DOMAIN-SUFFIX,qweather.com
 DOMAIN-SUFFIX,qweather.net
 DOMAIN-SUFFIX,qweatherapi.com
-DOMAIN-SUFFIX,qwen.ai
-DOMAIN-SUFFIX,qwenlm.ai
 DOMAIN-SUFFIX,qwps.cn
 DOMAIN-SUFFIX,qy.net
 DOMAIN-SUFFIX,qyer.com
@@ -10646,7 +10644,6 @@ IP-CIDR,43.255.96.0/22,no-resolve
 IP-CIDR,43.255.184.0/22,no-resolve
 IP-CIDR,43.255.192.0/22,no-resolve
 IP-CIDR,43.255.200.0/22,no-resolve
-IP-CIDR,43.255.212.0/22,no-resolve
 IP-CIDR,45.65.20.0/22,no-resolve
 IP-CIDR,45.112.232.0/22,no-resolve
 IP-CIDR,45.113.20.0/22,no-resolve
@@ -11025,7 +11022,6 @@ IP-CIDR,103.227.120.0/22,no-resolve
 IP-CIDR,103.227.136.0/22,no-resolve
 IP-CIDR,103.227.228.0/22,no-resolve
 IP-CIDR,103.228.136.0/22,no-resolve
-IP-CIDR,103.228.160.0/22,no-resolve
 IP-CIDR,103.228.208.0/22,no-resolve
 IP-CIDR,103.228.228.0/22,no-resolve
 IP-CIDR,103.229.148.0/22,no-resolve
@@ -11224,7 +11220,6 @@ IP-CIDR,124.196.48.0/22,no-resolve
 IP-CIDR,124.196.80.0/22,no-resolve
 IP-CIDR,125.93.28.0/22,no-resolve
 IP-CIDR,125.254.184.0/22,no-resolve
-IP-CIDR,139.5.60.0/22,no-resolve
 IP-CIDR,139.9.248.0/22,no-resolve
 IP-CIDR,139.159.40.0/22,no-resolve
 IP-CIDR,139.159.112.0/22,no-resolve
@@ -11727,12 +11722,7 @@ IP-CIDR,155.126.176.0/23,no-resolve
 IP-CIDR,156.107.160.0/23,no-resolve
 IP-CIDR,157.10.112.0/23,no-resolve
 IP-CIDR,157.15.94.0/23,no-resolve
-IP-CIDR,157.15.104.0/23,no-resolve
-IP-CIDR,157.20.246.0/23,no-resolve
-IP-CIDR,157.66.164.0/23,no-resolve
 IP-CIDR,158.140.252.0/23,no-resolve
-IP-CIDR,160.19.76.0/23,no-resolve
-IP-CIDR,160.19.208.0/23,no-resolve
 IP-CIDR,160.20.18.0/23,no-resolve
 IP-CIDR,160.22.244.0/23,no-resolve
 IP-CIDR,160.25.194.0/23,no-resolve
@@ -11904,6 +11894,7 @@ IP-CIDR,220.112.52.0/23,no-resolve
 IP-CIDR,220.113.150.0/23,no-resolve
 IP-CIDR,220.113.152.0/23,no-resolve
 IP-CIDR,220.114.250.0/23,no-resolve
+IP-CIDR,220.154.84.0/23,no-resolve
 IP-CIDR,220.154.116.0/23,no-resolve
 IP-CIDR,220.174.24.0/23,no-resolve
 IP-CIDR,220.174.92.0/23,no-resolve
@@ -12309,6 +12300,7 @@ IP-CIDR,124.14.5.0/24,no-resolve
 IP-CIDR,124.14.6.0/24,no-resolve
 IP-CIDR,124.14.15.0/24,no-resolve
 IP-CIDR,124.14.22.0/24,no-resolve
+IP-CIDR,124.14.56.0/24,no-resolve
 IP-CIDR,124.71.241.0/24,no-resolve
 IP-CIDR,124.71.250.0/24,no-resolve
 IP-CIDR,124.196.25.0/24,no-resolve
@@ -12348,7 +12340,6 @@ IP-CIDR,156.107.179.0/24,no-resolve
 IP-CIDR,156.107.181.0/24,no-resolve
 IP-CIDR,157.10.35.0/24,no-resolve
 IP-CIDR,158.140.255.0/24,no-resolve
-IP-CIDR,160.19.210.0/24,no-resolve
 IP-CIDR,160.22.188.0/24,no-resolve
 IP-CIDR,160.83.110.0/24,no-resolve
 IP-CIDR,160.191.0.0/24,no-resolve
