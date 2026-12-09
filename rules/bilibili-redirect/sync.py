@@ -119,7 +119,7 @@ export default async function (ctx) {
       const i = seg.indexOf('=');
       const k = i < 0 ? seg : seg.slice(0, i);
       const v = i < 0 ? '' : seg.slice(i + 1);
-      if (!k || k.indexOf('{{{') >= 0 || v.indexOf('{{{') >= 0) return;
+      if (!k || k.indexOf('{{') >= 0 || v.indexOf('{{') >= 0) return;
       try { base[decodeURIComponent(k)] = decodeURIComponent(v).replace(/"/g, ''); }
       catch (e) { base[k] = v.replace(/"/g, ''); }
     });
@@ -152,8 +152,8 @@ def build(up_yaml, up_js, tag):
         if not cands.get(g):
             raise SystemExit(f'上游 compat_arguments_desc 缺少分组 {g}，保留上一版')
 
-    groups = [[g, [[toggle_key(g, v), v] for v, _ in cands[g]]] for g in HOST_GROUPS]
-    fallback = '&'.join(f'{g}={cands[g][0][0]}' for g in ALL_GROUPS)
+    groups = [[g, [[toggle_key(g, v), v] for v, _ in cands[g]]] for g in ALL_GROUPS]
+    fallback = '&'.join(f"{g}={data['compat_arguments'][g]}" for g in ALL_GROUPS)
     bundle = PRELUDE % {
         'groups': '[' + ','.join(json.dumps(x, ensure_ascii=False) for x in groups) + ']',
         'fallback': json.dumps(fallback, ensure_ascii=False),
@@ -167,13 +167,12 @@ def build(up_yaml, up_js, tag):
                         f'上游版本：{tag}（由 a13609y/egern-modules-hub 每日生成，请勿手改）'),
         'compat_arguments': {g: data['compat_arguments'][g] for g in ALL_GROUPS},
         'compat_arguments_desc': '\n'.join(
-            [f'{g}: 默认 {cands[g][0][0]}（可选值见开关列表，同组只开一个）' for g in ALL_GROUPS]
+            [f"{g}: 默认 {data['compat_arguments'][g]}（可选值见开关列表，同组只开一个）" for g in ALL_GROUPS]
             + ['开关优先：某组恰有一个开关为开时用该值，否则用上面的默认值。']),
         'open_url': data.get('open_url'),
         'author': data.get('author'),
         'homepage': data.get('homepage'),
         'icon': data.get('icon'),
-        'dns': data.get('dns') or {},
         'env_schema': {toggle_key(g, v): {'name': label(g, v),
                                           'description': '同组只开一个；全关或多开用上游默认。',
                                           'options': ['true', 'false']}
@@ -183,7 +182,7 @@ def build(up_yaml, up_js, tag):
             'match': s['http_request']['match'],
             'script_url': f'{RAW}/bilibili-redirect.bundle.js',
             'env': {'_compat.$argument': '&'.join(
-                f'{g}="{{{{{g}}}}}"' for g in ALL_GROUPS)},
+                g + '="{{{' + g + '}}}"' for g in ALL_GROUPS)},
         }} for s in data['scriptings']],
         'mitm': data['mitm'],
     }
@@ -204,6 +203,10 @@ def main():
     assert parsed['env_schema'] and parsed['scriptings'] and parsed['mitm']
     assert all(RAW + '/bilibili-redirect.bundle.js' == s['http_request']['script_url'] for s in parsed['scriptings'])
     assert 'globalThis.$done =' not in bundle and 'setTimeout' not in bundle.split('// ── 上游 bundle 原样执行')[0]
+    # 防占位符退回两层：三层是 "{{{，两层是 "{{ 后直接跟键名
+    assert not re.search(r'"\{\{(?!\{)', text)
+    assert text.count('{{{') == len(parsed['scriptings']) * len(ALL_GROUPS)
+    assert 'Bili_Storage__' in bundle and 'Bili_LogLevel__' in bundle
     n = len(parsed['env_schema'])
     if check:
         print(json.dumps({'tag': tag, 'switches': n, 'scriptings': len(parsed['scriptings']),
