@@ -8,7 +8,7 @@
   rules/real-ip-domains-extra （real_ip_domains 扩展）
 
 三段各自怎么维护
-  1. bypass_tunnel_proxy  连接层豁免：不进隧道、不劫持 DNS、不做 Fake IP。组播 / 广播 /
+  1. bypass_tunnel_proxy  连接层豁免：绕过隧道 HTTP 代理、改走虚拟接口。组播 / 广播 /
                           链路本地只能走这一层，规则 DIRECT 兜不住。**静态**（不常变）。
   2. real_ip_domains      仍走隧道，但不用 Fake IP，Egern 会真的去上游解析并返回真实 IP。
                           **自动跟随上游**：每天从 GitHub 聚合并重生成。
@@ -71,7 +71,7 @@ SURGE_SOURCES = [
 ]
 
 # ── 永不收录进 real_ip_domains：银行 / 运营商 / 支付 ───────────
-# 这类域名属于「不进隧道」，已经放在上面的 bypass_tunnel_proxy 里。
+# 这类域名要「真直连」，已经由上面的 bypass_tunnel_proxy + 直连 rules 处理。
 DROP_PATTERNS = re.compile(
     r"(bank|abchina|psbc|cmb|ccb\b|icbc|unionpay|alipay|antgroup|aliyunpay|"
     r"tenpay|pingan|spdb|ecitic|\bcib\b|hxb|cgb|cbhb|cebbank|bankcomm|chinatelecom|"
@@ -139,6 +139,9 @@ def acceptable(d: str) -> bool:
         return False
     if any(c in d for c in " \t:()"):
         return False
+    if "*" in d[2:] if d.startswith("*.") else "*" in d:
+        return False                       # *.stun.* / stun.*.* 这类中间带星的写法文档没说支持
+
     if d.lower() in DROP_EXACT:
         return False
     if re.fullmatch(r"[\d./:]+", d):       # 纯 IP / CIDR
@@ -240,7 +243,7 @@ BYPASS_GROUPS = [
         "127.0.0.0/8",
     ]),
     ("CGNAT / Apple 自有段", [
-        "{{{TAILSCALE_CIDR}}}",  # 由模块设置里的开关控制，默认 0.0.0.0/32 = 不绕过
+        "{{{TAILSCALE_CIDR}}}",  # 由主配置引用时的 compat_arguments 传入，默认 0.0.0.0/32 = 不绕过
         "17.0.0.0/8",            # Apple 部分服务对代理敏感
     ]),
     ("IPv4 组播 / 广播（mDNS、SSDP、DHCP、NetBIOS）", [
@@ -260,6 +263,32 @@ BYPASS_GROUPS = [
         "wxh.wo.cn", "emm.deltaww.com.cn", "id6.me",
     ]),
 ]
+
+# ── 静态段 1.5：私有网段真直连 ─────────────────────────────────
+PRIVATE_DIRECT_RULES = """# ============================================================
+# 1.5 私有网段直连规则
+# bypass_tunnel_proxy 只是绕过隧道 HTTP 代理、改走虚拟接口，
+# 规则照样生效；要不走代理必须靠这里的 DIRECT。
+# ============================================================
+rules:
+  - ip_cidr:
+      match: 10.0.0.0/8
+      policy: DIRECT
+  - ip_cidr:
+      match: 172.16.0.0/12
+      policy: DIRECT
+  - ip_cidr:
+      match: 192.168.0.0/16
+      policy: DIRECT
+  - ip_cidr:
+      match: 169.254.0.0/16
+      policy: DIRECT
+  - ip_cidr:
+      match: 127.0.0.0/8
+      policy: DIRECT
+  - ip_cidr:
+      match: "{{{TAILSCALE_CIDR}}}"
+      policy: DIRECT"""
 
 # ── 静态段 3：MITM 排除 ───────────────────────────────────────
 MITM_GROUPS = [
@@ -310,9 +339,9 @@ def build(found) -> str:
     mitm_n = sum(len(v) for _t, v in MITM_GROUPS)
     return f"""name: 通用增强（合一版 · General Enhanced）
 description: >-
-  三合一：①私有网段/组播/链路本地/本地域名不走隧道 ②门户检测、STUN、主机联机、NTP、
+  三合一：①私有网段直连、组播/链路本地/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、
   推送、NAS、音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM。
-  真实 IP 名单每天从 GitHub 上游聚合重生成；绕过与 MITM 段静态维护。
+  真实 IP 名单每天从 GitHub 上游聚合重生成；绕过、直连与 MITM 段静态维护。
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/general-enhanced
 manual: https://github.com/a13609y/egern-modules-hub/blob/main/rules/general-enhanced/README.md
@@ -320,32 +349,26 @@ icon: network
 
 compat_arguments:
   TAILSCALE_CIDR: "0.0.0.0/32"
-
-env_schema:
-  TAILSCALE_CIDR:
-    name: 兼容 Tailscale / ZeroTier
-    description: >-
-      默认「不绕过」：100.64.0.0/10 照常由 Egern 处理，tailnet 主机可以正常走策略
-      （0.0.0.0/32 只是空占位，不匹配任何真实流量）。改成 100.64.0.0/10 则整段直连、不进隧道，
-      只有在不用组网、又想让运营商 CGNAT 地址完全脱管时才需要。
-    options:
-      - "0.0.0.0/32"
-      - "100.64.0.0/10"
+compat_arguments_desc: >-
+  TAILSCALE_CIDR：默认 0.0.0.0/32 不绕过。需要整段直连时，
+  在主配置引用本模块处写 compat_arguments: {{TAILSCALE_CIDR: "100.64.0.0/10"}}。
 
 # ============================================================
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
-# （改了下次同步会被覆盖）。bypass_tunnel_proxy 与 mitm 段是静态的，
-# 要改请改 sync.py 里的 BYPASS_GROUPS / MITM_GROUPS。
+# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / mitm 段是静态的，
+# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_DIRECT_RULES / MITM_GROUPS。
 # 当前：绕过 {bypass_n} 条 · 真实 IP {total} 条 · MITM 排除 {mitm_n} 条
 # ============================================================
 
 # ============================================================
 # 1. 绕过隧道（连接层豁免）
-# 命中这里的目标不进入隧道：不解析 HTTP、不劫持 DNS、不做 Fake IP，直接由物理链路发出。
+# 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，直接由物理链路发出。
 # 组播 / 广播 / 链路本地只能走这一层，rules 里的 DIRECT 兜不住。
 # ============================================================
 bypass_tunnel_proxy:
 {render_static(BYPASS_GROUPS)}
+
+{PRIVATE_DIRECT_RULES}
 
 # ============================================================
 # 2. 真实 IP 解析（仍走隧道，但不用 Fake IP）

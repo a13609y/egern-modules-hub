@@ -4,9 +4,10 @@
 
 | 段 | 作用 | 维护方式 |
 | --- | --- | --- |
-| `bypass_tunnel_proxy` | 连接层豁免：私有网段、组播、链路本地、本地域名、门户检测域名、直连更稳的国内 App —— 不进隧道、不劫持 DNS、不做 Fake IP | 静态（41 条） |
-| `real_ip_domains` | 仍走隧道，但**不用 Fake IP**，Egern 真的去上游解析并返回真实 IP —— 门户检测、STUN、主机联机、NTP、推送、NAS、音乐/影音版权 | **每天跟随 GitHub 上游自动聚合**（173 条） |
-| `mitm.hostnames.excludes` | 只声明「这些域名即使命中 MITM 也不解密」：证书钉扎的 App 与系统关键服务 | 静态（12 条） |
+| `bypass_tunnel_proxy` | 连接层豁免：私有网段、组播、链路本地、本地域名、门户检测域名、直连更稳的国内 App —— 绕过隧道 HTTP 代理、改走虚拟接口 | 静态 |
+| `rules`（1.5 段） | 私有网段 **DIRECT**：`10/8`、`172.16/12`、`192.168/16`、`169.254/16`、`127/8`、`TAILSCALE_CIDR` | 静态 |
+| `real_ip_domains` | 仍走隧道，但**不用 Fake IP**，Egern 真的去上游解析并返回真实 IP —— 门户检测、STUN、主机联机、NTP、推送、NAS、音乐/影音版权 | **每天跟随 GitHub 上游自动聚合** |
+| `mitm.hostnames.excludes` | 只声明「这些域名即使命中 MITM 也不解密」：证书钉扎的 App 与系统关键服务 | 静态 |
 
 ## 订阅
 
@@ -14,7 +15,14 @@
 https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/general-enhanced/general-enhanced.yaml
 ```
 
-模块设置里只有一项：**兼容 Tailscale / ZeroTier**（默认不绕过 CGNAT 段；需要整段直连时切 `100.64.0.0/10`）。
+模块本身没有设置页开关。唯一的参数是模块级 `compat_arguments`：`TAILSCALE_CIDR` 默认 `0.0.0.0/32`（不绕过 CGNAT 段）。需要 Tailscale / ZeroTier 整段直连时，在**主配置**引用本模块的地方传参：
+
+```yaml
+- 通用增强:
+    url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/general-enhanced/general-enhanced.yaml
+    compat_arguments:
+      TAILSCALE_CIDR: "100.64.0.0/10"
+```
 
 ## 合并了原来的三个模块
 
@@ -30,11 +38,17 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/general-e
 
 ## 三段各自在干什么
 
-### 1. bypass_tunnel_proxy（不进隧道）
+### 1. bypass_tunnel_proxy（绕过隧道 HTTP 代理）
 
 Fake IP 只解决「域名怎么解析」，管不了组播、广播、链路本地这些没有域名也没法被 DNS 劫持的流量 —— 这些必须靠连接层豁免。另外运营商 App、银行 App 常主动探测代理，直连成功率更高。
 
-命中这段的流量**完全脱管**：规则、脚本、去广告、抓包都不生效。所以这里的公网域名要克制，`www.baidu.com` 这种是上游长期验证过才留的。
+命中这段的流量**绕过隧道 HTTP 代理、改走虚拟接口**：DNS 劫持、Fake IP、MITM 都不生效。注意它并不等于「DIRECT」—— 规则照样匹配；要让私有网段真的不过代理，靠的是下面 1.5 段的 `policy: DIRECT`。
+
+### 1.5 rules（私有网段真直连）
+
+`10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16`、`127.0.0.0/8` 以及 `{{{TAILSCALE_CIDR}}}` 一律 `policy: DIRECT`。
+
+文档没写清模块规则和主配置规则的先后。装上后去分析页看一条 `192.168.x` 的连接：策略是 `DIRECT` 就对了；如果还在走代理，说明模块规则排在主配置后面，把这 6 条挪到主配置 `rules` 最前面即可。
 
 ### 2. real_ip_domains（走隧道，但用真实 IP）
 
@@ -48,7 +62,7 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、链路本
 - 版权/音质校验拿到假地址 → 网易云变灰、Netflix 起播失败
 - NAS 域名拿到假地址 → 远程访问连不上
 
-银行 / 运营商 / 支付类**不在这一段**：它们要的是「完全不进隧道」，已经放在第 1 段。
+银行 / 运营商 / 支付类**不在这一段**：它们要的是真直连（绕过代理），已经放在第 1、1.5 段。
 
 ### 3. mitm.excludes（不解密）
 
@@ -89,6 +103,6 @@ python3 sync.py --dry-run   # 只打印，不落盘
 
 ## 已知取舍
 
-- `17.0.0.0/8`（Apple 自有段）整段不进隧道，范围很大，但对部分 Apple 服务确实是必要的；介意就去掉 `sync.py` 的 `BYPASS_GROUPS` 里那一行（直接改 yaml 会被下次同步覆盖）。
+- `17.0.0.0/8`（Apple 自有段）整段绕过隧道代理，范围很大，但对部分 Apple 服务确实是必要的；介意就去掉 `sync.py` 的 `BYPASS_GROUPS` 里那一行（直接改 yaml 会被下次同步覆盖）。
 - 真实 IP 段里的域名在代理端会以真实 IP 出现（域名仍会一起传），对隐私敏感的场景自行删减。
 - 上游条目数会波动（有人整理、有人删库），别拿条数当稳定性指标。

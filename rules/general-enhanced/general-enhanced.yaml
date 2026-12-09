@@ -1,8 +1,8 @@
 name: 通用增强（合一版 · General Enhanced）
 description: >-
-  三合一：①私有网段/组播/链路本地/本地域名不走隧道 ②门户检测、STUN、主机联机、NTP、
+  三合一：①私有网段直连、组播/链路本地/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、
   推送、NAS、音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM。
-  真实 IP 名单每天从 GitHub 上游聚合重生成；绕过与 MITM 段静态维护。
+  真实 IP 名单每天从 GitHub 上游聚合重生成；绕过、直连与 MITM 段静态维护。
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/general-enhanced
 manual: https://github.com/a13609y/egern-modules-hub/blob/main/rules/general-enhanced/README.md
@@ -10,28 +10,20 @@ icon: network
 
 compat_arguments:
   TAILSCALE_CIDR: "0.0.0.0/32"
-
-env_schema:
-  TAILSCALE_CIDR:
-    name: 兼容 Tailscale / ZeroTier
-    description: >-
-      默认「不绕过」：100.64.0.0/10 照常由 Egern 处理，tailnet 主机可以正常走策略
-      （0.0.0.0/32 只是空占位，不匹配任何真实流量）。改成 100.64.0.0/10 则整段直连、不进隧道，
-      只有在不用组网、又想让运营商 CGNAT 地址完全脱管时才需要。
-    options:
-      - "0.0.0.0/32"
-      - "100.64.0.0/10"
+compat_arguments_desc: >-
+  TAILSCALE_CIDR：默认 0.0.0.0/32 不绕过。需要整段直连时，
+  在主配置引用本模块处写 compat_arguments: {TAILSCALE_CIDR: "100.64.0.0/10"}。
 
 # ============================================================
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
-# （改了下次同步会被覆盖）。bypass_tunnel_proxy 与 mitm 段是静态的，
-# 要改请改 sync.py 里的 BYPASS_GROUPS / MITM_GROUPS。
-# 当前：绕过 41 条 · 真实 IP 175 条 · MITM 排除 12 条
+# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / mitm 段是静态的，
+# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_DIRECT_RULES / MITM_GROUPS。
+# 当前：绕过 41 条 · 真实 IP 140 条 · MITM 排除 12 条
 # ============================================================
 
 # ============================================================
 # 1. 绕过隧道（连接层豁免）
-# 命中这里的目标不进入隧道：不解析 HTTP、不劫持 DNS、不做 Fake IP，直接由物理链路发出。
+# 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，直接由物理链路发出。
 # 组播 / 广播 / 链路本地只能走这一层，rules 里的 DIRECT 兜不住。
 # ============================================================
 bypass_tunnel_proxy:
@@ -91,13 +83,38 @@ bypass_tunnel_proxy:
   - "id6.me"
 
 # ============================================================
+# 1.5 私有网段直连规则
+# bypass_tunnel_proxy 只是绕过隧道 HTTP 代理、改走虚拟接口，
+# 规则照样生效；要不走代理必须靠这里的 DIRECT。
+# ============================================================
+rules:
+  - ip_cidr:
+      match: 10.0.0.0/8
+      policy: DIRECT
+  - ip_cidr:
+      match: 172.16.0.0/12
+      policy: DIRECT
+  - ip_cidr:
+      match: 192.168.0.0/16
+      policy: DIRECT
+  - ip_cidr:
+      match: 169.254.0.0/16
+      policy: DIRECT
+  - ip_cidr:
+      match: 127.0.0.0/8
+      policy: DIRECT
+  - ip_cidr:
+      match: "{{{TAILSCALE_CIDR}}}"
+      policy: DIRECT
+
+# ============================================================
 # 2. 真实 IP 解析（仍走隧道，但不用 Fake IP）
 # Fake IP 会让这些服务拿到虚假地址：联机匹配失败、CDN 调度错、版权/音质校验失败、
 # 免流自服务认不出手机号、NTP 校时错乱、推送注册失败。
 # 名单每天从上游聚合；银行 / 运营商 / 支付不在这里（它们要的是上面第 1 段）。
 # ============================================================
 real_ip_domains:
-  # ── 局域网 / 本地 / 内网命名：10 条
+  # ── 局域网 / 本地 / 内网命名：9 条
   - "*.home.arpa"
   - "*.ipv6.microsoft.com"
   - "*.lan"
@@ -105,14 +122,10 @@ real_ip_domains:
   - "*.localdomain"
   - "*.localhost"
   - "*.routerlogin.net"
-  - "localhost.*.qq.com"
   - "localhost.sec.qq.com"
   - "xbox.ipv6.microsoft.com"
 
-  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：41 条
-  - "*.*.*.srv.nintendo.net"
-  - "*.*.stun.playstation.net"
-  - "*.*.xboxlive.com"
+  # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：32 条
   - "*.accounts.nintendo.com"
   - "*.battle.net"
   - "*.battlenet.com"
@@ -130,7 +143,6 @@ real_ip_domains:
   - "*.playstation.com"
   - "*.playstation.net"
   - "*.srv.nintendo.net"
-  - "*.stun.*"
   - "*.stun.l.google.com"
   - "*.stun.playstation.net"
   - "*.stun.services.mozilla.com"
@@ -145,49 +157,23 @@ real_ip_domains:
   - "msftncsi.com"
   - "network-test.debian.org"
   - "resolver1.opendns.com"
-  - "stun.*"
-  - "stun.*.*"
-  - "stun.*.*.*"
   - "stun.l.google.com"
-  - "xbox.*.*.microsoft.com"
-  - "xbox.*.microsoft.com"
 
-  # ── NTP / 时间同步：35 条
+  # ── NTP / 时间同步：14 条
   - "*.ntp.org"
   - "*.ntp.org.cn"
   - "*.pool.ntp.org"
   - "*.time.edu.cn"
-  - "ntp.*.com"
   - "ntp.aliyun.com"
   - "ntp.ntsc.ac.cn"
   - "ntp.tencent.com"
-  - "ntp1.*.com"
-  - "ntp2.*.com"
-  - "ntp3.*.com"
-  - "ntp4.*.com"
-  - "ntp5.*.com"
-  - "ntp6.*.com"
-  - "ntp7.*.com"
-  - "ntp?.*.com"
   - "pool.ntp.org"
-  - "time.*.apple.com"
-  - "time.*.com"
-  - "time.*.edu.cn"
-  - "time.*.gov"
   - "time.android.com"
   - "time.apple.com"
   - "time.asia.apple.com"
   - "time.nist.gov"
   - "time.windows.com"
-  - "time1.*.com"
   - "time1.cloud.tencent.com"
-  - "time2.*.com"
-  - "time3.*.com"
-  - "time4.*.com"
-  - "time5.*.com"
-  - "time6.*.com"
-  - "time7.*.com"
-  - "time?.*.com"
 
   # ── Apple 推送 / iCloud / iTunes：10 条
   - "*.apple-dns.net"
@@ -210,8 +196,7 @@ real_ip_domains:
   - "*.unifi.ui.com"
   - "find.synology.com"
 
-  # ── 音乐 / 影音版权校验：31 条
-  - "*-appboot.netflix.com"
+  # ── 音乐 / 影音版权校验：30 条
   - "*.126.net"
   - "*.mcdn.bilivideo.cn"
   - "*.music.163.com"
@@ -263,8 +248,7 @@ real_ip_domains:
   - "lancache.steamcontent.com"
   - "speedtest.cros.wr.pvp.net"
 
-  # ── 工具 / 免登录 / 其他：23 条
-  - "*-update.xoyocdn.com"
+  # ── 工具 / 免登录 / 其他：20 条
   - "*.blz-contentstack.com"
   - "*.home"
   - "*.jjvip8.com"
@@ -285,8 +269,6 @@ real_ip_domains:
   - "r3.o.lencr.org"
   - "router.asus.com"
   - "speech.platform.bing.com"
-  - "teredo.*.*"
-  - "teredo.*.*.*"
 
 # ============================================================
 # 3. MITM 排除
