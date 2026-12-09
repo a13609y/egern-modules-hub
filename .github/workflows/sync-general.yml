@@ -49,7 +49,18 @@ jobs:
 
           # —— 模板开关必须保留 ——
           assert any('TAILSCALE_CIDR' in x for x in bypass), 'TAILSCALE_CIDR 占位丢了'
-          assert d['env_schema'].get('TAILSCALE_CIDR'), 'env_schema 丢了'
+          assert d['compat_arguments'].get('TAILSCALE_CIDR'), 'compat_arguments.TAILSCALE_CIDR 丢了'
+          assert 'compat_arguments_desc' in d, 'compat_arguments_desc 丢了'
+          assert 'env_schema' not in d, 'env_schema 已废弃（设置页做不出模块级开关），别加回来'
+
+          # —— 私有网段 DIRECT 规则 ——
+          rules = d.get('rules') or []
+          direct = [r['ip_cidr']['match'] for r in rules
+                    if r.get('ip_cidr') and r['ip_cidr'].get('policy') == 'DIRECT']
+          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
+                       '169.254.0.0/16', '127.0.0.0/8'):
+              assert cidr in direct, f'私有网段直连缺 {cidr}'
+          assert any('TAILSCALE_CIDR' in x for x in direct), 'TAILSCALE_CIDR 直连规则丢了'
 
           # —— 格式 / 去重 ——
           assert len(real) == len(set(x.lower() for x in real)), 'real_ip 有重复条目'
@@ -58,6 +69,9 @@ jobs:
                   and re.fullmatch(r'(\*|\*[a-z0-9?\-]+|[a-z0-9?\-]+)(\.(\*|\*[a-z0-9?\-]+|[a-z0-9?\-]+))+', x, re.I)
           bad = [x for x in real if not ok(x)]
           assert not bad, f'非法条目 {bad[:5]}'
+          # 中间带星的写法（*.stun.* / stun.*.*）文档没说支持
+          star_bad = [x for x in real if x.count('*') > 1 or ('*' in x and not x.startswith('*'))]
+          assert not star_bad, f'中间带星的通配 {star_bad[:5]}'
 
           # —— 必备条目 ——
           j = ' '.join(real).lower()
