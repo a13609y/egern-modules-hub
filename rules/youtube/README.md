@@ -55,7 +55,8 @@ Egern → 工具 → 模块 → `+` → 粘贴上面的地址。模块需要 MIT
 
 - 上游 IBL3ND 的 `compat_arguments` / `compat_arguments_schema` / `env._compat.$argument`
   已全部去掉，改成上面的原生 `env_schema`；脚本内由生成的前缀把 `ctx.env` 组装成上游读取的
-  `$argument` JSON，上游 JavaScript 逐字节保留（逐文件 sha256 见 `SOURCE.lock`）。
+  `$argument` JSON。上游 JavaScript 正文包在适配层闭包内，除 `dual-subs` 的 6 处补丁外逐字节保留
+  （逐文件 sha256 见 `SOURCE.lock`）。
 - 上游的 `屏蔽选段按钮`（`屏蔽选段按钮: 'true'`）是**死开关**：它没有传给任何脚本，
   `youtube-request.js` / `youtube-response.js` 里也搜不到 `blockSelection`/选段相关读取
   （证据：`rg 'blockSelection|选段' youtube-request.js youtube-response.js` 无输出）。
@@ -74,6 +75,43 @@ Egern → 工具 → 模块 → `+` → 粘贴上面的地址。模块需要 MIT
   没有可读 schema、也没有官方 YAML 示例。按本仓库 AGENTS.md 的「核过 schema + 官方示例才可写」，
   这里落到**已可核实**的 `url_rewrites`。若官方日后发布统一 `rewrites` 的 schema 页与示例，
   只需把 `sync.py` 的 `convert_rewrites()` 改成一对一映射（9 条上游改写已在该函数里逐条校验）。
+
+### Egern 运行适配（脚本接口桥 + 字段修正）
+
+上游脚本是 Surge 接口（`$request` / `$response` / `$done` / `$persistentStore` / `$httpClient`），
+Egern 只提供 `ctx`。`sync.py` 在生成物里插入一段适配层（`ADAPTER_PRE` / `ADAPTER_POST`，约 150 行），
+把上游正文包进闭包、用 `ctx` 实现那几个全局，并等 `$done` 被调用后才返回。
+接口映射逐条对照 <https://egernapp.com/zh-CN/docs/javascript-api>（2026-12-10 抓取）：
+
+| Surge | Egern | 依据 |
+| --- | --- | --- |
+| `$request.body` / `$response.body` | `ctx.request/response.arrayBuffer()` → `Uint8Array` | 文档：body 是 `ReadableStream`，**只能消费一次** |
+| `$done({body})` | 返回 `{ body }`（`Uint8Array` / `string` 均可） | 文档：返回值 `body: string \| Uint8Array \| Object` |
+| `$done({response:{...}})` | `ctx.respond({status, headers, body})` | 文档：`ctx.respond(response)` |
+| `$done({headers})` | 返回 `{ headers }`（`Headers` 对象，按差异 set/delete） | 文档：返回值 `headers: Headers \| Object` |
+| `$persistentStore.read/write` | `ctx.storage.get/set/delete`（写 `null` = 删除） | 文档：`ctx.storage` 四个方法 |
+| `$httpClient.get/post/…` | `ctx.http.*`，`timeout` 由秒换算成**毫秒** | 文档：`options.timeout` 单位毫秒 |
+
+**关键处理：body 已读走就必须还回去。** 适配层在入口先把 body 读成 `Uint8Array`，而 Egern 的 body
+只能消费一次；上游有很多「不修改」分支走 `$done({})`（例如 `nativeDownload` 关闭时的
+`/youtubei/v1/player`、以及响应脚本里所有未命中 route / 解析失败的分支）。若这些分支返回空，
+客户端会收到**空请求体 / 空响应体**。因此 `__passBody()` 在「未做修改」时把原始字节原样回写，
+`test-adapter.mjs` 覆盖了这几种分支（已接入 `scripts/check_all.sh`）。
+
+YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为准）：
+
+- `timeout`：请求脚本 15 秒、响应脚本 30 秒、`dual-subs` 90 秒（文档：单位秒，默认 10，上限 600）。
+- `max_size`：读 body 的脚本显式写成 `20971520`（20 MiB）。文档只写了「字节数，默认 1 MiB」，
+  未定义负值；上游的 `-1` 不再沿用。
+- `protocol`：`UDP` → `udp`（文档取值只有 `tcp/udp/http/https/quic/stun`，全小写）。
+
+`url_rewrites` 的 4 条 timedtext 重写在 `subtype=Translate` 后追加 `&tlx=<原 tlang>`：上游设计是
+**删掉 `tlang` 让 YouTube 回原始字幕、由脚本自己翻译**，删掉后脚本就读不到用户选的目标语言，
+`tlx` 只作为脚本侧的载体。
+
+**尚未真机验证（如实标注）**：`tlx` 是否会被 YouTube 拒绝；`dual-subs` 在 `http_response` 里发
+`https://translate.googleapis.com` 请求是否被允许；Egern 的 `Headers` 枚举能力（适配层已按
+`get/getAll/has` 回探常见头名兜底）。`(?!…)` 负向先行断言在现有 OAD 规则里已在使用，属于既有行为。
 
 ### OAD 规则：唯一一处生成期特例（宽匹配 + 排除 initplayback 起播握手 + 空 404）
 

@@ -7,17 +7,22 @@
 #   本模块整体再分发许可状态待权利人确认，详见同目录 NOTICE（LICENSE 为 Maasea 原文，非整体授权）。
 # 上游统一 rewrites 的 9 条已逐条转成官方文档化的 url_rewrites（reject-200 / 重定向）。
 # 上游脚本 match 有一处生成期裁剪：youtube.single.response 去掉 youtubei/v1/next（youtube.single.response←next），
-#   即 next 响应不再被拦截/处理，player、browse 等其他路径照旧；上游脚本正文未改。
+#   即 next 响应不再被拦截/处理，player、browse 等其他路径照旧。
 # OAD 规则（上游 Googlevideo 的 &oad 空体 respond，状态码 200/404 均见过）有且仅有一处特例：
 #   换成宽匹配 ^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?|initplayback\?)).+&oad
 #   + http://reject/ 空 404：宽匹配覆盖广告变体，仅排除 initplayback 起播握手（窄匹配漏广告、纯宽匹配起播卡）。
 #   其余 respond 200 规则不变；三种做法的取舍见 README 的 OAD 章节。
+# Egern 适配改动（见 sync.py 的 MAX_SIZE_BYTES/TIMEOUT_*/DUAL_SUBS_PATCHES/ADAPTER_*）：
+#   脚本加 Surge→Egern 适配层、显式 timeout 与 20MiB max_size、protocol 小写、
+#   timedtext 重写保留 tlx=<目标语言>、dual-subs 走 https 并限量缓存。
 name: '📺 YouTube: ✨ 增强'
 description: 'YouTube 去广告、后台播放、画中画、最高画质与原生下载。
 
   8 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。
 
   8 个开关默认全部关闭，只有在模块设置页手动打开后才生效。
+
+  去广告重写、QUIC 屏蔽、双语字幕不在开关范围内，启用模块即生效。
 
   上游：IBL3ND/module@d514f7fd · IBL3ND/js@6cb7c1b2 · 原始来源 Maasea（Apache-2.0）→ gholts。'
 author: Maasea, gholts, IBL3ND（Egern 原生化与整合：a13609y/egern-modules-hub）
@@ -79,14 +84,14 @@ rules:
     - domain_suffix:
         match: googlevideo.com
     - protocol:
-        match: UDP
+        match: udp
     policy: REJECT
 - and:
     match:
     - domain:
         match: youtubei.googleapis.com
     - protocol:
-        match: UDP
+        match: udp
     policy: REJECT
 url_rewrites:
 - match: (^https?:\/\/[\w-]+\.googlevideo\.com\/(?!dclk_video_ads).+?)&ctier=L(&.+?),ctier,(.+)
@@ -101,16 +106,16 @@ url_rewrites:
 - match: ^https?:\/\/s\.youtube\.com\/api\/stats\/qoe\?adcontext
   location: http://reject-200/
 - match: ^https://((?:www|m)\.youtube\.com/api/timedtext\?)([^#]+)&tlang=([^&#]+)&([^#]*)(#.*)?$
-  location: https://$1$2&$4&subtype=Translate$5
+  location: https://$1$2&$4&subtype=Translate&tlx=$3$5
   status_code: 302
 - match: ^https://((?:www|m)\.youtube\.com/api/timedtext\?)([^#]+)&tlang=([^&#]+)(#.*)?$
-  location: https://$1$2&subtype=Translate$4
+  location: https://$1$2&subtype=Translate&tlx=$3$4
   status_code: 302
 - match: ^https://((?:www|m)\.youtube\.com/api/timedtext\?)tlang=([^&#]+)&([^#]*)(#.*)?$
-  location: https://$1$3&subtype=Translate$4
+  location: https://$1$3&subtype=Translate&tlx=$2$4
   status_code: 302
 - match: ^https://((?:www|m)\.youtube\.com/api/timedtext\?)tlang=([^&#]+)(#.*)?$
-  location: https://$1subtype=Translate$3
+  location: https://$1subtype=Translate&tlx=$2$3
   status_code: 302
 scriptings:
 - http_request:
@@ -126,11 +131,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 15
 - http_response:
     name: youtube.single.download
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/offline\/get_download_action(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-response.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -142,11 +148,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 30
 - http_request:
     name: youtube.single.download-player
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-request.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -158,11 +165,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 15
 - http_response:
     name: youtube.single.response
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:navigation\/resolve_url|browse|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-response.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -174,11 +182,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 30
 - http_response:
     name: youtube.single.ump
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-response.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -190,11 +199,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 30
 - http_request:
     name: youtube.single.init
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-request.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -206,11 +216,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 15
 - http_request:
     name: youtube.single.auto-hd
     match: ^https?:\/\/[\w-]+\.googlevideo\.com\/videoplayback
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-request.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -222,11 +233,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 15
 - http_request:
     name: youtube.single.log-event
     match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-request.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     binary_body: true
     env:
@@ -238,11 +250,12 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 15
 - http_response:
     name: youtube.single.dual-subs
     match: ^https://(?:www|m)\.youtube\.com/api/timedtext(?:\?|$)
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-dual-subs.js
-    max_size: -1
+    max_size: 20971520
     body_required: true
     env:
       blockUpload: 'false'
@@ -253,6 +266,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+    timeout: 90
 mitm:
   hostnames:
     includes:

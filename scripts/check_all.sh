@@ -10,7 +10,8 @@
 #   4 Coolapk 行为测试   node <临时目录>/test.mjs（拷 test.mjs + coolapk.js→coolapk.mjs 到临时目录，
 #                        不在工作区生成 coolapk.mjs，也不覆盖用户已有文件）
 #   5 BiliBili 开关解析   python3 scripts/tests/test_bilibili_toggles.py（合成样本，无网络无凭据）
-#   6 空白与冲突残留     git diff --check（工作区 vs HEAD）
+#   6 YouTube 适配层测试  node rules/youtube/test-adapter.mjs（纯模拟 ctx，无网络）
+#   7 空白与冲突残留     git diff --check（工作区 vs HEAD）
 #
 # 与 CI 的差别只有一处：CI 的「空白与冲突残留」检查的是 PR base..HEAD（或 push 的 before..HEAD）
 # 这段提交范围内的差异 —— 因为 CI 检出的工作区是干净的，工作区 diff 永远为空；
@@ -41,26 +42,29 @@ if ! command -v node >/dev/null 2>&1; then
     exit 1
 fi
 
-step '1/6 全仓静态校验 scripts/check_repo.py'
+step '1/7 全仓静态校验 scripts/check_repo.py'
 run 'check_repo' python3 scripts/check_repo.py
 
-step '2/6 中国规则集 rules/china/verify.py'
+step '2/7 中国规则集 rules/china/verify.py'
 run 'china verify' python3 rules/china/verify.py
 
-step '3/6 BiliBili Redirect 行为测试'
+step '3/7 BiliBili Redirect 行为测试'
 run 'bilibili-redirect test' node rules/bilibili-redirect/test.mjs
 
-step '4/6 Coolapk 行为测试（临时目录，不写工作区）'
+step '4/7 Coolapk 行为测试（临时目录，不写工作区）'
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/egern-gate.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 cp rules/coolapk/test.mjs "$TMP_DIR/test.mjs"
 cp rules/coolapk/coolapk.js "$TMP_DIR/coolapk.mjs"
 run 'coolapk test' node "$TMP_DIR/test.mjs"
 
-step '5/6 BiliBili 开关解析离线测试（合成样本）'
+step '5/7 BiliBili 开关解析离线测试（合成样本）'
 run 'bilibili toggles' python3 scripts/tests/test_bilibili_toggles.py
 
-step '6/6 空白与冲突残留（工作区 vs HEAD）'
+step '6/7 YouTube 适配层回归测试（模拟 ctx，无网络）'
+run 'youtube adapter test' node rules/youtube/test-adapter.mjs
+
+step '7/7 空白与冲突残留（工作区 vs HEAD）'
 if git rev-parse --git-dir >/dev/null 2>&1; then
     run 'git diff --check' git diff --check
     run 'git diff --cached --check' git diff --cached --check

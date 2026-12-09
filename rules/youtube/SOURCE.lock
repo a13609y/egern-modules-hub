@@ -47,20 +47,20 @@
   },
   "outputs": {
     "youtube-dual-subs.js": {
-      "sha256": "9f2dd210c070662c6047ac79bb928cd1464b80aca78f7348e992581688bb323e",
-      "bytes": 15667
+      "sha256": "59b60160e61b269d86e3dc27b7693429a8ac3ab670b3e923acfed46c8c23dfc8",
+      "bytes": 23413
     },
     "youtube-request.js": {
-      "sha256": "c3785df60384e44e0b0d97e0d880f7f5df2f814a35186d23ace985807f0e82b3",
-      "bytes": 14011
+      "sha256": "7f691718263c7b4697cf92bd5abe992671dbfffe18fefc3a4ef138af8f1a4527",
+      "bytes": 20802
     },
     "youtube-response.js": {
-      "sha256": "98ec3a18c579bcc31178fa320913a9aa6efa881fbc8e9a30f092311319d09737",
-      "bytes": 131433
+      "sha256": "7d5154efeb08395378cd2a303dc126c7e5c0a6f85002ca7fc947809e0f3dd5ec",
+      "bytes": 138224
     },
     "youtube.yaml": {
-      "sha256": "aed8d4a72e6edf423627f6a38cee854755cc7eebac77acba9a9ed3ed69f6f302",
-      "bytes": 10034
+      "sha256": "88e89e3476716e4320c2eb03449400a4cccdc5e551ef0f2be78b0f3c57147f3d",
+      "bytes": 10603
     }
   }
 }

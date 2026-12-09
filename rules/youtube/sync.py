@@ -111,6 +111,215 @@ TOP_ALLOWED = {"name", "description", "author", "homepage", "icon", "open_url",
 
 LOCK_NAME = "SOURCE.lock"
 
+# ── Egern 适配层 / 修复（本仓库对上游的全部改动都集中在这一段，便于审计）────────────
+# 1) 适配层：上游脚本是 Surge 风格（$request/$response/$done/$persistentStore/$httpClient），
+#    Egern 官方 API 只有 ctx。bundle() 把上游正文包进一个闭包，闭包参数就是这几个 Surge 全局，
+#    由 ctx 实现并把 $done(...) 转成 ctx 的返回值；外层 async 函数 await 到 $done 才返回。
+# 2) 超时 / 体积：Egern 默认 timeout 10s、max_size 1MB；字幕翻译最坏要 30s+，故显式设置；
+#    max_size 文档只写了「字节数」，没有 -1 的说明，改为明确的 20MiB。
+# 3) 协议大小写：Egern 文档里 protocol 取值全是小写（udp/quic…），上游写的 UDP 统一转小写。
+# 4) tlang：url_rewrites 把 tlang 从 URL 里删掉，脚本就读不到用户选的翻译语言；改为在 URL 上保留
+#    一份 tlx=<语言>（与已有的 subtype=Translate 同理，是附加参数，不在 YouTube 的签名范围内）。
+# 5) dual-subs 脚本的 4 处小补丁见 DUAL_SUBS_PATCHES：https、旧缓存淘汰、读 tlx。
+MAX_SIZE_BYTES = 20 * 1024 * 1024
+TIMEOUT_BY_KIND = {"http_request": 15, "http_response": 30}
+TIMEOUT_BY_NAME = {"youtube.single.dual-subs": 90}
+TLX_PARAM = "tlx"
+
+DUAL_SUBS_PATCHES = [
+    # (说明, 旧文本, 新文本)
+    ("字幕翻译改走 https",
+     '"http://translate.googleapis.com/translate_a/single',
+     '"https://translate.googleapis.com/translate_a/single'),
+    ("https 失败时回退 http；一旦失败，本次翻译后续分片直接走 http（避免每片都先等一次 https 超时）",
+     'try { res = await httpGet(url); } catch (_) { return null; }',
+     'const __tryHttps = !__preferHttp;\n'
+     '        try { res = await httpGet(__tryHttps ? url : url.replace(/^https:/, "http:")); } catch (_) { res = null; }\n'
+     '        if ((!res || (res.status || 0) < 200 || (res.status || 0) >= 300 || !res.body) && __tryHttps) {\n'
+     '          __preferHttp = true;\n'
+     '          try { res = await httpGet(url.replace(/^https:/, "http:")); } catch (_) { res = null; }\n'
+     '        }\n'
+     '        if (!res) return null;'),
+    ("声明 __preferHttp（每次翻译一份）",
+     'function httpGet(url) {',
+     'let __preferHttp = false;\n      function httpGet(url) {'),
+    ("读取 url_rewrites 保留下来的目标语言 tlx",
+     'const explicitTarget = queryParam(requestUrl, "tlang");',
+     'const explicitTarget = queryParam(requestUrl, "tlang") || queryParam(requestUrl, "tlx");'),
+    ("字幕缓存加索引并限量（最多 40 份，超出淘汰最旧）",
+     'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }',
+     'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }\n'
+     '    function cachePut(k, v) {\n'
+     '      try {\n'
+     '        let idx = [];\n'
+     '        try { idx = JSON.parse(storeGet("ytdual:idx") || "[]"); } catch (_) { idx = []; }\n'
+     '        if (!Array.isArray(idx)) idx = [];\n'
+     '        idx = idx.filter(function (x) { return x !== k; });\n'
+     '        idx.push(k);\n'
+     '        while (idx.length > 40) {\n'
+     '          const old = idx.shift();\n'
+     '          try { $persistentStore.write(null, old); } catch (_) {}\n'
+     '        }\n'
+     '        storeSet(k, v);\n'
+     '        storeSet("ytdual:idx", JSON.stringify(idx));\n'
+     '      } catch (_) {}\n'
+     '    }'),
+    ("翻译结果走 cachePut",
+     'storeSet(bodyCacheKey, outText);',
+     'cachePut(bodyCacheKey, outText);'),
+]
+
+ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx（由 sync.py 生成，勿手改）====
+  const __lc = function (o) {
+    const m = {};
+    Object.keys(o || {}).forEach(function (k) { m[k.toLowerCase()] = o[k]; });
+    return m;
+  };
+  const __plain = function (h) {
+    const o = {};
+    if (!h) return o;
+    try { if (typeof h.forEach === "function") h.forEach(function (v, k) { o[k] = v; }); } catch (e) {}
+    if (!Object.keys(o).length) {
+      try { if (typeof h.entries === "function") for (const kv of h.entries()) o[kv[0]] = kv[1]; } catch (e) {}
+    }
+    if (!Object.keys(o).length) {
+      try {
+        Object.keys(h).forEach(function (k) {
+          const v = h[k];
+          if (typeof v !== "function") o[k] = Array.isArray(v) ? v.join(", ") : v;
+        });
+      } catch (e) {}
+    }
+    // Egern 的 Headers 只文档化了 get/getAll/has/set/append/delete 与属性访问，
+    // 枚举接口（forEach/entries/Object.keys）不保证可用；枚举不出东西时按已知键回探。
+    const __probe = ["cookie", "user-agent", "content-type", "content-length", "authorization",
+      "range", "origin", "referer", "accept", "accept-encoding", "accept-language",
+      "x-youtube-client-name", "x-youtube-client-version", "x-youtube-hot-hash-data",
+      "x-goog-authuser", "x-goog-pageid"];
+    __probe.forEach(function (n) {
+      if (n in __lc(o)) return;
+      try {
+        const v = typeof h.get === "function" ? h.get(n) : undefined;
+        if (v !== null && v !== undefined && v !== "") o[n] = v;
+      } catch (e) {}
+    });
+    return o;
+  };
+  const __u8 = async function (part) {
+    try {
+      if (!part) return undefined;
+      const b = part.body;
+      if (b === null || b === undefined) return undefined;
+      if (b instanceof Uint8Array) return b;
+      if (b instanceof ArrayBuffer) return new Uint8Array(b);
+      if (ArrayBuffer.isView(b)) return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+      if (typeof b === "string") return new TextEncoder().encode(b);
+      if (typeof part.arrayBuffer === "function") return new Uint8Array(await part.arrayBuffer());
+      return undefined;
+    } catch (e) { return undefined; }
+  };
+  const __isResp = !!ctx.response;
+  const __req = { url: "", method: "GET", headers: {}, body: undefined };
+  if (ctx.request) {
+    __req.url = ctx.request.url;
+    __req.method = ctx.request.method;
+    __req.headers = __plain(ctx.request.headers);
+    if (!__isResp) __req.body = await __u8(ctx.request);
+  }
+  const __res = __isResp
+    ? { status: ctx.response.status, headers: __plain(ctx.response.headers), body: await __u8(ctx.response) }
+    : undefined;
+  // 上面已经把 body 流读走（Egern：body 只能消费一次，读完即空），
+  // 上游「不做修改」的分支必须把原字节还回去，否则等于把请求/响应体清空。
+  const __origReqBody = __req.body;
+  const __origResBody = __res ? __res.body : undefined;
+  const __store = {
+    read: function (k) {
+      try { const v = ctx.storage.get(k); return v === null || v === undefined ? null : String(v); } catch (e) { return null; }
+    },
+    write: function (v, k) {
+      try {
+        if (v === null || v === undefined) ctx.storage.delete(k); else ctx.storage.set(k, String(v));
+        return true;
+      } catch (e) { return false; }
+    }
+  };
+  const __httpReq = function (m, o, cb) {
+    const init = { headers: o.headers || {} };
+    if (o.timeout) init.timeout = o.timeout * 1000;
+    if (o.body !== undefined) init.body = o.body;
+    ctx.http[m](o.url, init).then(function (r) {
+      return r.text().then(function (t) { return { status: r.status, headers: __plain(r.headers), body: t }; });
+    }).then(function (x) {
+      cb(null, { status: x.status, headers: x.headers }, x.body);
+    }, function (e) {
+      cb(String((e && e.message) || e), null, null);
+    });
+  };
+  const __http = {};
+  ["get", "post", "put", "delete", "head", "options", "patch"].forEach(function (m) {
+    // 兼容 Surge 的两种写法：(url|opts, cb) 与 (url, body, cb)
+    __http[m] = function () {
+      const a = Array.prototype.slice.call(arguments);
+      const cb = typeof a[a.length - 1] === "function" ? a.pop() : function () {};
+      const head = a.shift();
+      const o = typeof head === "string" ? { url: head } : Object.assign({}, head || {});
+      if (a.length && o.body === undefined) o.body = a[0];
+      if (!o.url) { cb("bad request", null, null); return; }
+      try { __httpReq(m, o, cb); } catch (e) { cb(String((e && e.message) || e), null, null); }
+    };
+  });
+  const __applyHeaders = function (target, orig, next) {
+    if (!target || typeof target.set !== "function" || typeof target.delete !== "function") {
+      return Object.assign({}, next);  // headers 不是 Headers 对象：直接整份返回
+    }
+    const o = __lc(orig), n = __lc(next);
+    Object.keys(n).forEach(function (k) { if (String(o[k]) !== String(n[k])) target.set(k, n[k]); });
+    Object.keys(o).forEach(function (k) { if (!(k in n)) target.delete(k); });
+    return target;
+  };
+  const __passBody = function () {
+    // 未做修改也要把已经读走的 body 还回去（见上面 __origReqBody/__origResBody 的说明）
+    if (__isResp) return (__origResBody && __origResBody.length) ? { body: __origResBody } : undefined;
+    return (__origReqBody && __origReqBody.length) ? { body: __origReqBody } : undefined;
+  };
+  const __convert = function (r) {
+    if (!r || typeof r !== "object") return __passBody();
+    if (r.response && !__isResp) {
+      const rp = r.response;
+      return ctx.respond({ status: rp.status || 200, headers: rp.headers || {}, body: rp.body });
+    }
+    const out = {};
+    let has = false;
+    if (r.status !== undefined && __isResp) { out.status = r.status; has = true; }
+    if (r.body !== undefined) { out.body = r.body; has = true; }
+    if (r.headers !== undefined) {
+      out.headers = __applyHeaders(__isResp ? ctx.response.headers : ctx.request.headers,
+        __isResp ? __res.headers : __req.headers, r.headers);
+      has = true;
+    }
+    return has ? out : __passBody();
+  };
+  return await new Promise(function (resolve) {
+    let settled = false;
+    const finish = function (r) {
+      if (settled) return;
+      settled = true;
+      try { resolve(__convert(r)); } catch (e) { console.log("YouTube adapter: " + e); resolve(undefined); }
+    };
+    try {
+      (function ($request, $response, $done, $persistentStore, $httpClient, $argument) {
+"""
+ADAPTER_POST = r"""      })(__req, __res, finish, __store, __http, globalThis.$argument);
+    } catch (e) {
+      console.log("YouTube adapter: " + e);
+      finish();
+    }
+  });
+  // ==== YT_EGERN_ADAPTER end ====
+}
+"""
+
 
 # ── 网络（只读、无凭据要求） ──────────────────────────────────────────────
 def _headers(api: bool) -> dict:
@@ -243,7 +452,37 @@ def convert_rewrites(entries: list) -> list:
             raise SystemExit(f"[FAIL] rewrites[{i}] 未知动作: {succinct(a)}")
     if oad != 1:
         raise SystemExit(f"[FAIL] OAD googlevideo rewrite 条数为 {oad}，期望恰好 1（上游结构变化，需人工复核）")
-    return out
+    return keep_tlang(out)
+
+
+def _group_no(pattern: str, token: str) -> int:
+    """token 之前（含 token 自己的括号）出现的捕获组个数 = 该括号对应的 $N。"""
+    pos = pattern.index(token)
+    n, i = 0, 0
+    while i <= pos + len(token) - 1:
+        c = pattern[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c == "(" and not pattern.startswith("(?", i):
+            n += 1
+        i += 1
+    return n
+
+
+def keep_tlang(entries: list) -> list:
+    """timedtext 的 tlang 被重写删掉后脚本读不到目标语言：在 location 里额外保留 &tlx=$N。"""
+    patched = 0
+    for e in entries:
+        loc = e["location"]
+        if "subtype=Translate" in loc and "timedtext" in e["match"] and "tlang=(" in e["match"]:
+            n = _group_no(e["match"], "tlang=(")
+            assert loc.count("subtype=Translate") == 1, loc
+            e["location"] = loc.replace("subtype=Translate", f"subtype=Translate&{TLX_PARAM}=${n}")
+            patched += 1
+    if patched < 1:
+        raise SystemExit("[FAIL] 没有找到 timedtext 的 tlang 重写，无法保留目标语言（上游结构变化，需人工复核）")
+    return entries
 
 
 def succinct(a: object) -> str:
@@ -286,7 +525,8 @@ def prelude(kind: str, commit: str) -> str:
     toggles = ",".join(f"{k}: {'true' if d else 'false'}" for k, d, _, _ in TOGGLES)
     return f'''/*! YouTube 增强 · Egern 原生开关桥（由 rules/youtube/sync.py 生成，勿手改）
  *  内容上游：IBL3ND/js @ {commit}（原始来源 Maasea/sgmodule, Apache-2.0）
- *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON；上游代码自下一行起逐字节原样。
+ *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON，并提供 Surge→Egern 适配层；
+ *  上游代码整体包在适配层闭包内，除 dual-subs 的 DUAL_SUBS_PATCHES 外逐字节原样。
  *  本 run 锁定的 repo/commit/sha256 见 rules/youtube/SOURCE.lock（上游一变即自动变更）。
  */
 export default async function (ctx) {{
@@ -308,9 +548,20 @@ def bundled_body(body: str) -> str:
     return "\n".join(line.rstrip() for line in body.splitlines()) + "\n"
 
 
+def prepare_body(kind: str, body: str) -> str:
+    """上游正文 → 发布正文。只有 dual_subs 有补丁；补丁找不到目标即硬失败（上游结构变了需人工复核）。"""
+    if kind != "dual_subs":
+        return body
+    for why, old, new in DUAL_SUBS_PATCHES:
+        if body.count(old) != 1:
+            raise SystemExit(f"[FAIL] dual-subs 补丁「{why}」在上游正文里命中 {body.count(old)} 次，期望 1（不写文件，保留上一版）")
+        body = body.replace(old, new)
+    return body
+
+
 def bundle(kind: str, body: str, shas: dict) -> str:
     head = prelude(kind, shas[SOURCES[kind][0]])
-    return f"{head}{bundled_body(body)}}}\n"  # 闭合 export default
+    return f"{head}{ADAPTER_PRE}{bundled_body(prepare_body(kind, body))}{ADAPTER_POST}"
 
 
 def scan_js(name: str, text: str) -> None:
@@ -320,6 +571,22 @@ def scan_js(name: str, text: str) -> None:
     extra = hosts - ALLOWED_HOSTS
     if extra:
         raise SystemExit(f"[FAIL] {name} 出现未登记外联主机 {sorted(extra)}，需人工复核后加入 ALLOWED_HOSTS")
+
+
+def lower_protocol(rules: list) -> list:
+    """Egern 文档里 protocol 取值全是小写（udp/quic…）；上游写 UDP，统一转小写。"""
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k == "protocol" and isinstance(v, dict) and isinstance(v.get("match"), str):
+                    v["match"] = v["match"].lower()
+                else:
+                    walk(v)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+    walk(rules)
+    return rules
 
 
 def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]:
@@ -335,6 +602,7 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
     if "compat_arguments" not in data:
         raise SystemExit("[FAIL] 上游已无 compat_arguments，结构变化需人工核对")
 
+    rules = lower_protocol(data["rules"])
     rewrites = convert_rewrites(data["rewrites"])
     n_rw = len(rewrites)
     scripts, seen_js = [], set()
@@ -353,6 +621,10 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
         cfg["match"] = convert_match(cfg["name"], cfg["match"])
         cfg["script_url"] = f"{RAW}/{outfile}"
         cfg["env"] = {k: ("true" if d else "false") for k, d, _, _ in TOGGLES}
+        if cfg.get("body_required") or (cfg.get("max_size") is not None and int(cfg["max_size"]) < 0):
+            cfg["max_size"] = max(int(cfg.get("max_size") or 0), MAX_SIZE_BYTES)
+        want = TIMEOUT_BY_NAME.get(cfg["name"], TIMEOUT_BY_KIND[kind])
+        cfg["timeout"] = max(int(cfg.get("timeout") or 0), want)
         scripts.append({kind: cfg})
         seen_js.add(pkey)
     if seen_js != {v[0] for v in BUNDLE.values()}:
@@ -363,6 +635,7 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
         "description": ("YouTube 去广告、后台播放、画中画、最高画质与原生下载。\n"
                         "8 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。\n"
                         "8 个开关默认全部关闭，只有在模块设置页手动打开后才生效。\n"
+                        "去广告重写、QUIC 屏蔽、双语字幕不在开关范围内，启用模块即生效。\n"
                         "上游：IBL3ND/module@%s · IBL3ND/js@%s · 原始来源 Maasea（Apache-2.0）→ gholts。"
                         % (shas["IBL3ND/module"][:8], shas["IBL3ND/js"][:8])),
         "author": "Maasea, gholts, IBL3ND（Egern 原生化与整合：a13609y/egern-modules-hub）",
@@ -371,7 +644,7 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
         "open_url": HUB + "/tree/main/rules/youtube",
         "env_schema": {k: {"name": n, "description": d, "options": ["true", "false"]}
                        for k, _default, n, d in TOGGLES},
-        "rules": data["rules"],
+        "rules": rules,
         "url_rewrites": rewrites,
         "scriptings": scripts,
         "mitm": data["mitm"],
@@ -389,11 +662,14 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
             "#   本模块整体再分发许可状态待权利人确认，详见同目录 NOTICE（LICENSE 为 Maasea 原文，非整体授权）。\n"
             "# 上游统一 rewrites 的 {n} 条已逐条转成官方文档化的 url_rewrites（reject-200 / 重定向）。\n"
             "# 上游脚本 match 有一处生成期裁剪：youtube.single.response 去掉 youtubei/v1/next（{drop}），\n"
-            "#   即 next 响应不再被拦截/处理，player、browse 等其他路径照旧；上游脚本正文未改。\n"
+            "#   即 next 响应不再被拦截/处理，player、browse 等其他路径照旧。\n"
             "# OAD 规则（上游 Googlevideo 的 &oad 空体 respond，状态码 200/404 均见过）有且仅有一处特例：\n"
             "#   换成宽匹配 ^https?:\\/\\/[\\w-]+\\.googlevideo\\.com\\/(?!(dclk_video_ads|videoplayback\\?|initplayback\\?)).+&oad\n"
             "#   + http://reject/ 空 404：宽匹配覆盖广告变体，仅排除 initplayback 起播握手（窄匹配漏广告、纯宽匹配起播卡）。\n"
             "#   其余 respond 200 规则不变；三种做法的取舍见 README 的 OAD 章节。\n"
+            "# Egern 适配改动（见 sync.py 的 MAX_SIZE_BYTES/TIMEOUT_*/DUAL_SUBS_PATCHES/ADAPTER_*）：\n"
+            "#   脚本加 Surge→Egern 适配层、显式 timeout 与 20MiB max_size、protocol 小写、\n"
+            "#   timedtext 重写保留 tlx=<目标语言>、dual-subs 走 https 并限量缓存。\n"
             .format(m=shas["IBL3ND/module"], m8=shas["IBL3ND/module"][:8],
                     j=shas["IBL3ND/js"], j8=shas["IBL3ND/js"][:8],
                     lock=LOCK_NAME, n=n_rw,
@@ -443,6 +719,48 @@ def _assert_oad(d: dict) -> None:
     assert rx.match(pos[4]), "折中版必须命中 &oadd=（否则会漏广告变体）"
     assert rx.match(pos[0]), "折中版必须命中普通 &oad（基线样本）"
 
+def _assert_egern_fixes(d: dict) -> None:
+    for s in d["scriptings"]:
+        kind, cfg = next(iter(s.items()))
+        assert cfg.get("timeout", 0) >= TIMEOUT_BY_NAME.get(cfg["name"], TIMEOUT_BY_KIND[kind]), f"{cfg['name']} 缺 timeout"
+        if cfg.get("body_required"):
+            assert cfg.get("max_size", 0) >= MAX_SIZE_BYTES, f"{cfg['name']} 读 body 的脚本必须显式设置 max_size"
+        assert cfg.get("max_size", 1) > 0, f"{cfg['name']} max_size 不应为负"
+    assert next(iter(d["scriptings"][-1].values()))["name"] == "youtube.single.dual-subs" or any(
+        next(iter(s.values()))["name"] == "youtube.single.dual-subs" for s in d["scriptings"]), "缺 dual-subs"
+    dual = [next(iter(s.values())) for s in d["scriptings"] if next(iter(s.values()))["name"] == "youtube.single.dual-subs"][0]
+    assert dual["timeout"] >= 90, "dual-subs timeout 应 ≥ 90"
+    def protos(o, acc):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k == "protocol" and isinstance(v, dict):
+                    acc.append(v.get("match"))
+                else:
+                    protos(v, acc)
+        elif isinstance(o, list):
+            for x in o:
+                protos(x, acc)
+        return acc
+    ps = protos(d["rules"], [])
+    assert ps and all(p == p.lower() for p in ps), f"protocol 必须小写: {ps}"
+    tl = [r for r in d["url_rewrites"] if "timedtext" in r["match"] and "tlang=(" in r["match"]]
+    assert tl and all(f"&{TLX_PARAM}=$" in r["location"] for r in tl), "timedtext 重写未保留 tlx"
+    for r in tl:  # 用真实样例走一遍：重写后不能再含 tlang=，且 tlx 值要等于原 tlang
+        rx = re.compile(r["match"].replace(r"\/", "/"))
+        samples = ["https://www.youtube.com/api/timedtext?v=abc&lang=en&tlang=fr&fmt=json3",
+                   "https://www.youtube.com/api/timedtext?v=abc&lang=en&tlang=zh-Hans",
+                   "https://m.youtube.com/api/timedtext?tlang=ja&v=abc",
+                   "https://www.youtube.com/api/timedtext?tlang=ja"]
+        for u in samples:
+            m = rx.match(u)
+            if not m:
+                continue
+            loc = re.sub(r"\$(\d)", lambda k: m.group(int(k.group(1))) or "", r["location"])
+            assert "tlang=" not in loc, f"重写后仍含 tlang: {loc}"
+            want = re.search(r"tlang=([^&#]+)", u).group(1)
+            assert f"&{TLX_PARAM}={want}" in loc, f"tlx 与 tlang 不一致: {u} -> {loc}"
+
+
 def verify(text: str, bundles: dict, out: dict, js: dict, n_rw: int) -> None:
     d = yaml.safe_load(text)
     assert set(d["env_schema"]) == set(TOGGLE_KEYS), "env_schema 与开关表不一致"
@@ -465,7 +783,13 @@ def verify(text: str, bundles: dict, out: dict, js: dict, n_rw: int) -> None:
         assert "export default async function" in b and "$argument" in b, f"{name} 前缀异常"
         # 上游正文逐字节保留（只允许行尾空白被裁掉）
         pkey = next(k for k, v in BUNDLE.items() if v[1] == name)
-        assert bundled_body(js[BUNDLE[pkey][0]]) in b, f"{name} 未逐字节保留上游正文"
+        assert bundled_body(prepare_body(BUNDLE[pkey][0], js[BUNDLE[pkey][0]])) in b, f"{name} 未逐字节保留上游正文"
+        assert "YT_EGERN_ADAPTER begin" in b and "YT_EGERN_ADAPTER end" in b, f"{name} 缺适配层"
+        # 适配层读走了 body（Egern 只能消费一次），必须能在「未修改」时回写原字节，
+        # 否则 player/browse 这类走 $done({}) 的分支会把请求/响应体清空。
+        assert "__passBody" in b and "__origResBody" in b, f"{name} 缺 body 回写兜底"
+        assert "__httpReq" in b and "Array.prototype.slice.call(arguments)" in b, f"{name} 缺 $httpClient 参数归一"
+        assert b.rstrip().endswith("}"), f"{name} 末尾异常"
         scan_js(name, b)
     hosts = d["mitm"]["hostnames"]
     inc = hosts["includes"] if isinstance(hosts, dict) else hosts
@@ -473,6 +797,7 @@ def verify(text: str, bundles: dict, out: dict, js: dict, n_rw: int) -> None:
         assert must in inc, f"mitm 缺少 {must}"
     assert len(d["url_rewrites"]) == n_rw, "url_rewrites 条数与上游 rewrites 不一致"
     _assert_oad(d)
+    _assert_egern_fixes(d)
 
 
 def main() -> None:

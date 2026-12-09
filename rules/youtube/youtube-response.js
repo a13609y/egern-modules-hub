@@ -1,6 +1,7 @@
 /*! YouTube 增强 · Egern 原生开关桥（由 rules/youtube/sync.py 生成，勿手改）
  *  内容上游：IBL3ND/js @ 6cb7c1b29769f80079d8ac0a88b61c5d8ad46db5（原始来源 Maasea/sgmodule, Apache-2.0）
- *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON；上游代码自下一行起逐字节原样。
+ *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON，并提供 Surge→Egern 适配层；
+ *  上游代码整体包在适配层闭包内，除 dual-subs 的 DUAL_SUBS_PATCHES 外逐字节原样。
  *  本 run 锁定的 repo/commit/sha256 见 rules/youtube/SOURCE.lock（上游一变即自动变更）。
  */
 export default async function (ctx) {
@@ -14,6 +15,146 @@ export default async function (ctx) {
     __ytArg[__k] = __raw === "" ? __ytDef[__k] : /^(true|1|on|yes)$/i.test(__raw);
   }
   try { globalThis.$argument = JSON.stringify(__ytArg); } catch (e) {}
+  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx（由 sync.py 生成，勿手改）====
+  const __lc = function (o) {
+    const m = {};
+    Object.keys(o || {}).forEach(function (k) { m[k.toLowerCase()] = o[k]; });
+    return m;
+  };
+  const __plain = function (h) {
+    const o = {};
+    if (!h) return o;
+    try { if (typeof h.forEach === "function") h.forEach(function (v, k) { o[k] = v; }); } catch (e) {}
+    if (!Object.keys(o).length) {
+      try { if (typeof h.entries === "function") for (const kv of h.entries()) o[kv[0]] = kv[1]; } catch (e) {}
+    }
+    if (!Object.keys(o).length) {
+      try {
+        Object.keys(h).forEach(function (k) {
+          const v = h[k];
+          if (typeof v !== "function") o[k] = Array.isArray(v) ? v.join(", ") : v;
+        });
+      } catch (e) {}
+    }
+    // Egern 的 Headers 只文档化了 get/getAll/has/set/append/delete 与属性访问，
+    // 枚举接口（forEach/entries/Object.keys）不保证可用；枚举不出东西时按已知键回探。
+    const __probe = ["cookie", "user-agent", "content-type", "content-length", "authorization",
+      "range", "origin", "referer", "accept", "accept-encoding", "accept-language",
+      "x-youtube-client-name", "x-youtube-client-version", "x-youtube-hot-hash-data",
+      "x-goog-authuser", "x-goog-pageid"];
+    __probe.forEach(function (n) {
+      if (n in __lc(o)) return;
+      try {
+        const v = typeof h.get === "function" ? h.get(n) : undefined;
+        if (v !== null && v !== undefined && v !== "") o[n] = v;
+      } catch (e) {}
+    });
+    return o;
+  };
+  const __u8 = async function (part) {
+    try {
+      if (!part) return undefined;
+      const b = part.body;
+      if (b === null || b === undefined) return undefined;
+      if (b instanceof Uint8Array) return b;
+      if (b instanceof ArrayBuffer) return new Uint8Array(b);
+      if (ArrayBuffer.isView(b)) return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+      if (typeof b === "string") return new TextEncoder().encode(b);
+      if (typeof part.arrayBuffer === "function") return new Uint8Array(await part.arrayBuffer());
+      return undefined;
+    } catch (e) { return undefined; }
+  };
+  const __isResp = !!ctx.response;
+  const __req = { url: "", method: "GET", headers: {}, body: undefined };
+  if (ctx.request) {
+    __req.url = ctx.request.url;
+    __req.method = ctx.request.method;
+    __req.headers = __plain(ctx.request.headers);
+    if (!__isResp) __req.body = await __u8(ctx.request);
+  }
+  const __res = __isResp
+    ? { status: ctx.response.status, headers: __plain(ctx.response.headers), body: await __u8(ctx.response) }
+    : undefined;
+  // 上面已经把 body 流读走（Egern：body 只能消费一次，读完即空），
+  // 上游「不做修改」的分支必须把原字节还回去，否则等于把请求/响应体清空。
+  const __origReqBody = __req.body;
+  const __origResBody = __res ? __res.body : undefined;
+  const __store = {
+    read: function (k) {
+      try { const v = ctx.storage.get(k); return v === null || v === undefined ? null : String(v); } catch (e) { return null; }
+    },
+    write: function (v, k) {
+      try {
+        if (v === null || v === undefined) ctx.storage.delete(k); else ctx.storage.set(k, String(v));
+        return true;
+      } catch (e) { return false; }
+    }
+  };
+  const __httpReq = function (m, o, cb) {
+    const init = { headers: o.headers || {} };
+    if (o.timeout) init.timeout = o.timeout * 1000;
+    if (o.body !== undefined) init.body = o.body;
+    ctx.http[m](o.url, init).then(function (r) {
+      return r.text().then(function (t) { return { status: r.status, headers: __plain(r.headers), body: t }; });
+    }).then(function (x) {
+      cb(null, { status: x.status, headers: x.headers }, x.body);
+    }, function (e) {
+      cb(String((e && e.message) || e), null, null);
+    });
+  };
+  const __http = {};
+  ["get", "post", "put", "delete", "head", "options", "patch"].forEach(function (m) {
+    // 兼容 Surge 的两种写法：(url|opts, cb) 与 (url, body, cb)
+    __http[m] = function () {
+      const a = Array.prototype.slice.call(arguments);
+      const cb = typeof a[a.length - 1] === "function" ? a.pop() : function () {};
+      const head = a.shift();
+      const o = typeof head === "string" ? { url: head } : Object.assign({}, head || {});
+      if (a.length && o.body === undefined) o.body = a[0];
+      if (!o.url) { cb("bad request", null, null); return; }
+      try { __httpReq(m, o, cb); } catch (e) { cb(String((e && e.message) || e), null, null); }
+    };
+  });
+  const __applyHeaders = function (target, orig, next) {
+    if (!target || typeof target.set !== "function" || typeof target.delete !== "function") {
+      return Object.assign({}, next);  // headers 不是 Headers 对象：直接整份返回
+    }
+    const o = __lc(orig), n = __lc(next);
+    Object.keys(n).forEach(function (k) { if (String(o[k]) !== String(n[k])) target.set(k, n[k]); });
+    Object.keys(o).forEach(function (k) { if (!(k in n)) target.delete(k); });
+    return target;
+  };
+  const __passBody = function () {
+    // 未做修改也要把已经读走的 body 还回去（见上面 __origReqBody/__origResBody 的说明）
+    if (__isResp) return (__origResBody && __origResBody.length) ? { body: __origResBody } : undefined;
+    return (__origReqBody && __origReqBody.length) ? { body: __origReqBody } : undefined;
+  };
+  const __convert = function (r) {
+    if (!r || typeof r !== "object") return __passBody();
+    if (r.response && !__isResp) {
+      const rp = r.response;
+      return ctx.respond({ status: rp.status || 200, headers: rp.headers || {}, body: rp.body });
+    }
+    const out = {};
+    let has = false;
+    if (r.status !== undefined && __isResp) { out.status = r.status; has = true; }
+    if (r.body !== undefined) { out.body = r.body; has = true; }
+    if (r.headers !== undefined) {
+      out.headers = __applyHeaders(__isResp ? ctx.response.headers : ctx.request.headers,
+        __isResp ? __res.headers : __req.headers, r.headers);
+      has = true;
+    }
+    return has ? out : __passBody();
+  };
+  return await new Promise(function (resolve) {
+    let settled = false;
+    const finish = function (r) {
+      if (settled) return;
+      settled = true;
+      try { resolve(__convert(r)); } catch (e) { console.log("YouTube adapter: " + e); resolve(undefined); }
+    };
+    try {
+      (function ($request, $response, $done, $persistentStore, $httpClient, $argument) {
         const textEncoder = new TextEncoder();
 
         const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -5782,4 +5923,11 @@ export default async function (ctx) {
 
         main();
 
+      })(__req, __res, finish, __store, __http, globalThis.$argument);
+    } catch (e) {
+      console.log("YouTube adapter: " + e);
+      finish();
+    }
+  });
+  // ==== YT_EGERN_ADAPTER end ====
 }
