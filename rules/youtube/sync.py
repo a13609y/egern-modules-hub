@@ -143,9 +143,9 @@ DUAL_SUBS_PATCHES = [
     ("声明 __preferHttp（每次翻译一份）",
      'function httpGet(url) {',
      'let __preferHttp = false;\n      function httpGet(url) {'),
-    ("读取 url_rewrites 保留下来的目标语言 tlx",
+    ("双语字幕目标语言固定简体中文（不读 tlx、不记上次选择）",
      'const explicitTarget = queryParam(requestUrl, "tlang");',
-     'const explicitTarget = queryParam(requestUrl, "tlang") || queryParam(requestUrl, "tlx");'),
+     'const explicitTarget = "zh-CN";'),
     ("字幕缓存加索引并限量（最多 40 份，超出淘汰最旧）",
      'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }',
      'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }\n'

@@ -106,8 +106,10 @@ YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为
 - `protocol`：`UDP` → `udp`（文档取值只有 `tcp/udp/http/https/quic/stun`，全小写）。
 
 `url_rewrites` 的 4 条 timedtext 重写在 `subtype=Translate` 后追加 `&tlx=<原 tlang>`：上游设计是
-**删掉 `tlang` 让 YouTube 回原始字幕、由脚本自己翻译**，删掉后脚本就读不到用户选的目标语言，
-`tlx` 只作为脚本侧的载体。
+**删掉 `tlang` 让 YouTube 回原始字幕、由脚本自己翻译**。脚本侧的目标语言已固定为简体中文
+（`explicitTarget = "zh-CN"`，不读 `tlx`、不读上次选择），所以 `tlx` 只是留在 URL 上的兼容参数，
+改回「跟随播放器选择」只需把 `sync.py` 里 `DUAL_SUBS_PATCHES` 的那一条换成读 `tlang || tlx`。
+源字幕本身是中文（`lang=zh*`）时脚本直接放行，不会出现两行中文。
 
 **尚未真机验证（如实标注）**：`tlx` 是否会被 YouTube 拒绝；`dual-subs` 在 `http_response` 里发
 `https://translate.googleapis.com` 请求是否被允许；Egern 的 `Headers` 枚举能力（适配层已按

@@ -47,8 +47,8 @@
   },
   "outputs": {
     "youtube-dual-subs.js": {
-      "sha256": "59b60160e61b269d86e3dc27b7693429a8ac3ab670b3e923acfed46c8c23dfc8",
-      "bytes": 23413
+      "sha256": "50325e485f13c79749813b541bfb6ff748108b350589d2c4acac2e17b673dc1e",
+      "bytes": 23356
     },
     "youtube-request.js": {
       "sha256": "7f691718263c7b4697cf92bd5abe992671dbfffe18fefc3a4ef138af8f1a4527",

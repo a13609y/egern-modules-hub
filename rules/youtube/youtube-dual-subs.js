@@ -238,7 +238,7 @@ export default async function (ctx) {
 
       const requestUrl = $.request.url || "";
 
-      const explicitTarget = queryParam(requestUrl, "tlang") || queryParam(requestUrl, "tlx");
+      const explicitTarget = "zh-CN";
 
       let targetLang = normalizeLang(explicitTarget || storeGet("ytdual:lastTarget") || "zh-CN", "zh-CN");
 
