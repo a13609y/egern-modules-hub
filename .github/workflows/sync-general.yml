@@ -76,7 +76,10 @@ jobs:
               assert cidr in got, f'1.5 规则缺 {cidr}'
               assert got[cidr][0] == policy, f'{cidr} 策略应为 {policy}，实际 {got[cidr][0]}'
               assert got[cidr][1] is True, f'{cidr} 必须带 no_resolve: true'
-          assert len(bypass_bad := [x for x in bypass if any(k in x for k in ('10.0.0.0/8', '192.168.', '169.254.', 'fc00:', 'fe80:'))]) == 0, f'私有网段不该留在 bypass：{bypass_bad}'
+          # 私有网段必须在 bypass 里（浏览器的系统代理靠它绕开，否则内网网关会被 1.5 段拒掉）
+          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
+                       '169.254.0.0/16', 'fc00::/7', 'fe80::/10'):
+              assert cidr in bypass, f'bypass 缺少 {cidr}'
 
           # —— 格式 / 去重 ——
           assert len(real) == len(set(x.lower() for x in real)), 'real_ip 有重复条目'

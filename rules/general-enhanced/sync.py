@@ -257,8 +257,12 @@ BYPASS_GROUPS = [
     ("本地与内网名字", [
         "localhost", "*.localhost", "*.local", "*.lan", "*.direct", "*.home.arpa",
     ]),
-    ("本机", [
+    ("本机 / 私有网段", [
         "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
     ]),
     ("CGNAT / Apple 自有段", [
         "{{{TAILSCALE_CIDR}}}",  # 由主配置引用时的 compat_arguments 传入，默认 0.0.0.0/32 = 不绕过
@@ -267,8 +271,11 @@ BYPASS_GROUPS = [
     ("IPv4 组播 / 广播（mDNS、SSDP、DHCP、NetBIOS）", [
         "224.0.0.0/4", "255.255.255.255/32",
     ]),
-    ("IPv6 本机 / 组播", [
-        "::1/128", "ff00::/8",
+    ("IPv6 本机 / 私有 / 组播", [
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8",
     ]),
     ("连通性检测与崩溃上报（被劫持会误判「无网络」）", [
         "captive.apple.com", "*.captive.apple.com", "e.crashlytics.com", "*.crashlytics.com",
@@ -285,11 +292,14 @@ BYPASS_GROUPS = [
 # ── 静态段 1.5：私有网段处理 ───────────────────────────────────
 PRIVATE_RULES = """# ============================================================
 # 1.5 私有网段处理
-# 当前 Wi-Fi 的局域网流量由系统本地路由处理，不应进入 Egern；
-# 凡是进入 Egern 的私有单播地址，视为非当前局域网候选地址，
+# 当前局域网流量多数由系统本地路由处理，少数仍会进 Egern（例如浏览器走系统
+# HTTP 代理访问网关），这部分先由上面的 bypass_tunnel_proxy 在连接层放行；
+# 真正漏到规则层的私有单播地址，视为非当前局域网候选地址，
 # REJECT-NO-DROP 快速失败，避免 App 探活时等连接超时。
 # 前提：主配置不要同时开启 include_all_networks + include_local_networks。
 # no_resolve: true 表示只匹配已解析 IP，不为域名流量触发 DNS 解析。
+# 私有网段同时在 bypass_tunnel_proxy 里：连接层先绕过的流量根本到不了这里，
+# 这几条只兜住仍然进入 Egern 的私有单播（例如 SDK 直连探活）。
 # ============================================================
 rules:
   - ip_cidr:
@@ -378,8 +388,8 @@ def build(found) -> str:
     mitm_n = sum(len(v) for _t, v in MITM_GROUPS)
     return f"""name: 通用增强（合一版 · General Enhanced）
 description: >-
-  三合一：①当前局域网由系统本地路由处理，进入 Egern 的私有单播地址快速拒绝，
-  组播/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、推送、NAS、
+  三合一：①私有网段/组播/本地域名在连接层绕过隧道 HTTP 代理，仍进入 Egern 的
+  私有单播地址快速拒绝 ②门户检测、STUN、主机联机、NTP、推送、NAS、
   音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM。
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/general-enhanced
@@ -402,7 +412,8 @@ compat_arguments_desc: >-
 # ============================================================
 # 1. 绕过隧道（连接层豁免）
 # 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，规则仍会继续匹配。
-# 组播 / 广播只能走这一层；链路本地与私有网段由下面 1.5 段的 rules 处理。
+# 私有网段 / 链路本地 / 组播 / 广播只能走这一层：浏览器的系统代理也走这里，
+# 少了它，内网网关地址会落到规则层被 1.5 段拒掉。
 # ============================================================
 bypass_tunnel_proxy:
 {render_static(BYPASS_GROUPS)}
