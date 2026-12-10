@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8466 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4137 / IPv6 1287
+# 后缀 8467 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4139 / IPv6 1292
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -5865,6 +5865,7 @@ DOMAIN-SUFFIX,qingsongchou.com
 DOMAIN-SUFFIX,qingstor.com
 DOMAIN-SUFFIX,qingting.fm
 DOMAIN-SUFFIX,qingtingai.net
+DOMAIN-SUFFIX,qingtingfm.com
 DOMAIN-SUFFIX,qingtingtrip.com
 DOMAIN-SUFFIX,qingzhouip.com
 DOMAIN-SUFFIX,qiniu.com
@@ -11483,7 +11484,6 @@ IP-CIDR,103.62.88.0/23,no-resolve
 IP-CIDR,103.65.224.0/23,no-resolve
 IP-CIDR,103.71.200.0/23,no-resolve
 IP-CIDR,103.78.126.0/23,no-resolve
-IP-CIDR,103.79.228.0/23,no-resolve
 IP-CIDR,103.84.170.0/23,no-resolve
 IP-CIDR,103.90.56.0/23,no-resolve
 IP-CIDR,103.96.214.0/23,no-resolve
@@ -11558,6 +11558,7 @@ IP-CIDR,103.210.170.0/23,no-resolve
 IP-CIDR,103.212.48.0/23,no-resolve
 IP-CIDR,103.213.144.0/23,no-resolve
 IP-CIDR,103.219.100.0/23,no-resolve
+IP-CIDR,103.220.156.0/23,no-resolve
 IP-CIDR,103.222.32.0/23,no-resolve
 IP-CIDR,103.228.204.0/23,no-resolve
 IP-CIDR,103.230.110.0/23,no-resolve
@@ -11819,6 +11820,7 @@ IP-CIDR,203.86.254.0/23,no-resolve
 IP-CIDR,203.95.0.0/23,no-resolve
 IP-CIDR,203.95.128.0/23,no-resolve
 IP-CIDR,203.107.26.0/23,no-resolve
+IP-CIDR,203.107.70.0/23,no-resolve
 IP-CIDR,203.107.96.0/23,no-resolve
 IP-CIDR,203.107.124.0/23,no-resolve
 IP-CIDR,203.110.232.0/23,no-resolve
@@ -12056,6 +12058,7 @@ IP-CIDR,103.71.202.0/24,no-resolve
 IP-CIDR,103.72.113.0/24,no-resolve
 IP-CIDR,103.72.172.0/24,no-resolve
 IP-CIDR,103.73.48.0/24,no-resolve
+IP-CIDR,103.79.229.0/24,no-resolve
 IP-CIDR,103.85.147.0/24,no-resolve
 IP-CIDR,103.97.60.0/24,no-resolve
 IP-CIDR,103.98.125.0/24,no-resolve
@@ -12140,6 +12143,7 @@ IP-CIDR,111.221.28.0/24,no-resolve
 IP-CIDR,111.235.169.0/24,no-resolve
 IP-CIDR,111.235.174.0/24,no-resolve
 IP-CIDR,111.235.182.0/24,no-resolve
+IP-CIDR,112.73.118.0/24,no-resolve
 IP-CIDR,113.47.110.0/24,no-resolve
 IP-CIDR,113.48.127.0/24,no-resolve
 IP-CIDR,113.50.32.0/24,no-resolve
@@ -12525,7 +12529,6 @@ IP-CIDR,203.107.2.0/24,no-resolve
 IP-CIDR,203.107.6.0/24,no-resolve
 IP-CIDR,203.107.13.0/24,no-resolve
 IP-CIDR,203.107.24.0/24,no-resolve
-IP-CIDR,203.107.70.0/24,no-resolve
 IP-CIDR,203.110.234.0/24,no-resolve
 IP-CIDR,203.119.25.0/24,no-resolve
 IP-CIDR,203.119.33.0/24,no-resolve
@@ -12730,7 +12733,6 @@ IP-CIDR6,2408:8708::/29,no-resolve
 IP-CIDR6,2408:8748::/29,no-resolve
 IP-CIDR6,240a:42f0::/29,no-resolve
 IP-CIDR6,240a:a000::/29,no-resolve
-IP-CIDR6,240a:a020::/29,no-resolve
 IP-CIDR6,240a:a038::/29,no-resolve
 IP-CIDR6,240a:a810::/29,no-resolve
 IP-CIDR6,240a:a838::/29,no-resolve
@@ -12788,6 +12790,7 @@ IP-CIDR6,2408:8958::/30,no-resolve
 IP-CIDR6,2408:8978::/30,no-resolve
 IP-CIDR6,240a:4208::/30,no-resolve
 IP-CIDR6,240a:42f8::/30,no-resolve
+IP-CIDR6,240a:a020::/30,no-resolve
 IP-CIDR6,240a:a034::/30,no-resolve
 IP-CIDR6,240a:a80c::/30,no-resolve
 IP-CIDR6,240a:a818::/30,no-resolve
@@ -12885,6 +12888,7 @@ IP-CIDR6,240a:4230::/31,no-resolve
 IP-CIDR6,240a:4242::/31,no-resolve
 IP-CIDR6,240a:a008::/31,no-resolve
 IP-CIDR6,240a:a00c::/31,no-resolve
+IP-CIDR6,240a:a024::/31,no-resolve
 IP-CIDR6,240a:a032::/31,no-resolve
 IP-CIDR6,240a:a800::/31,no-resolve
 IP-CIDR6,240a:a804::/31,no-resolve
@@ -13099,6 +13103,7 @@ IP-CIDR6,2408:897e::/32,no-resolve
 IP-CIDR6,2409:2002::/32,no-resolve
 IP-CIDR6,240a:a00a::/32,no-resolve
 IP-CIDR6,240a:a00f::/32,no-resolve
+IP-CIDR6,240a:a026::/32,no-resolve
 IP-CIDR6,240a:a031::/32,no-resolve
 IP-CIDR6,240a:a807::/32,no-resolve
 IP-CIDR6,240a:a833::/32,no-resolve
@@ -13712,6 +13717,7 @@ IP-CIDR6,2408:840f:1e4::/47,no-resolve
 IP-CIDR6,2408:8a06::/47,no-resolve
 IP-CIDR6,2408:8a06:100::/47,no-resolve
 IP-CIDR6,2409:2003::/47,no-resolve
+IP-CIDR6,240a:a027:2::/47,no-resolve
 IP-CIDR6,240e:97d:8002::/47,no-resolve
 IP-CIDR6,2620:57:4004::/47,no-resolve
 IP-CIDR6,2a04:3e00:2::/47,no-resolve
@@ -13929,6 +13935,8 @@ IP-CIDR6,240a:40c3:c200::/48,no-resolve
 IP-CIDR6,240a:40c3:c240::/48,no-resolve
 IP-CIDR6,240a:6001::/48,no-resolve
 IP-CIDR6,240a:a00e::/48,no-resolve
+IP-CIDR6,240a:a027:1::/48,no-resolve
+IP-CIDR6,240a:a027:190::/48,no-resolve
 IP-CIDR6,240e:97d:8001::/48,no-resolve
 IP-CIDR6,2605:9d80:8001::/48,no-resolve
 IP-CIDR6,2605:9d80:8011::/48,no-resolve
