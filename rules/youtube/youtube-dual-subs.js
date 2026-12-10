@@ -1,5 +1,5 @@
 /*! YouTube 增强 · Egern 原生开关桥（由 rules/youtube/sync.py 生成，勿手改）
- *  内容上游：IBL3ND/js @ 6cb7c1b29769f80079d8ac0a88b61c5d8ad46db5（原始来源 Maasea/sgmodule, Apache-2.0）
+ *  内容上游：IBL3ND/js @ dd53ef436d79d6e728567026c23b2dcaa9decade（原始来源 Maasea/sgmodule, Apache-2.0）
  *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON，并提供 Surge→Egern 适配层；
  *  上游代码整体包在适配层闭包内，除 dual-subs 的 DUAL_SUBS_PATCHES 外逐字节原样。
  *  本 run 锁定的 repo/commit/sha256 见 rules/youtube/SOURCE.lock（上游一变即自动变更）。
