@@ -72,6 +72,22 @@ jobs:
               'fc00::/7': 'REJECT-NO-DROP',
               'fe80::/10': 'REJECT-NO-DROP',
           }
+          # 私有地址的 80 / 8080 例外（AND: ip_cidr + dest_port → DIRECT）
+          web = set()
+          for r in rules:
+              a = r.get('and')
+              if not a:
+                  continue
+              conds = a.get('match') or []
+              cidrs = [c['ip_cidr']['match'] for c in conds if 'ip_cidr' in c]
+              ports = [c['dest_port']['match'] for c in conds if 'dest_port' in c]
+              assert cidrs and ports, 'and 规则结构不对（需要 ip_cidr + dest_port）'
+              assert a.get('policy') == 'DIRECT', f'{cidrs} 的网页端口例外应为 DIRECT'
+              assert ports == ['80,8080'], f'网页端口例外只开 80,8080，实际 {ports}'
+              web.update(cidrs)
+          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16'):
+              assert cidr in web, f'缺少 {cidr} 的网页端口例外'
+
           for cidr, policy in expect.items():
               assert cidr in got, f'1.5 规则缺 {cidr}'
               assert got[cidr][0] == policy, f'{cidr} 策略应为 {policy}，实际 {got[cidr][0]}'

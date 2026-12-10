@@ -299,7 +299,7 @@ PRIVATE_RULES = """# ===========================================================
 # 前提：主配置不要同时开启 include_all_networks + include_local_networks。
 # no_resolve: true 表示只匹配已解析 IP，不为域名流量触发 DNS 解析。
 # 私有网段同时在 bypass_tunnel_proxy 里：连接层先绕过的流量根本到不了这里，
-# 这几条只兜住仍然进入 Egern 的私有单播（例如 SDK 直连探活）。
+# 私有地址的 80 / 8080 单独放行，其余端口快速拒绝（SDK 探活多为 HTTPS/UDP）。
 # ============================================================
 rules:
   - ip_cidr:
@@ -310,6 +310,40 @@ rules:
       match: 127.0.0.0/8
       policy: DIRECT
       no_resolve: true
+  # 私有地址的网页端口放行：上级路由 / NAS / 打印机面板走 HTTP 常落在别的网段，
+  # 不放行的话浏览器打不开管理页。只开 80 / 8080，HTTPS 与 UDP 探活仍快速拒绝。
+  - and:
+      match:
+        - ip_cidr:
+            match: 10.0.0.0/8
+            no_resolve: true
+        - dest_port:
+            match: "80,8080"
+      policy: DIRECT
+  - and:
+      match:
+        - ip_cidr:
+            match: 172.16.0.0/12
+            no_resolve: true
+        - dest_port:
+            match: "80,8080"
+      policy: DIRECT
+  - and:
+      match:
+        - ip_cidr:
+            match: 192.168.0.0/16
+            no_resolve: true
+        - dest_port:
+            match: "80,8080"
+      policy: DIRECT
+  - and:
+      match:
+        - ip_cidr:
+            match: 169.254.0.0/16
+            no_resolve: true
+        - dest_port:
+            match: "80,8080"
+      policy: DIRECT
   - ip_cidr:
       match: 10.0.0.0/8
       policy: REJECT-NO-DROP
