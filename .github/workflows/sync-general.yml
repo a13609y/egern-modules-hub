@@ -62,6 +62,12 @@ jobs:
               assert cidr in direct, f'私有网段直连缺 {cidr}'
           assert any('TAILSCALE_CIDR' in x for x in direct), 'TAILSCALE_CIDR 直连规则丢了'
 
+          # —— 1.6 DNS 私有地址拦截 ——
+          blocked = (d.get('dns') or {}).get('block_ips') or []
+          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'):
+              assert cidr in blocked, f'dns.block_ips 缺 {cidr}'
+          assert '192.168.0.0/16' not in blocked, '192.168 不能拦（家庭 NAS / 路由器）'
+
           # —— 格式 / 去重 ——
           assert len(real) == len(set(x.lower() for x in real)), 'real_ip 有重复条目'
           def ok(x):

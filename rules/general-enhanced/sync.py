@@ -290,6 +290,24 @@ rules:
       match: "{{{TAILSCALE_CIDR}}}"
       policy: DIRECT"""
 
+# ── 静态段 1.6：DNS 私有地址拦截 ───────────────────────────────
+DNS_BLOCK_IPS = """# ============================================================
+# 1.6 DNS 私有地址拦截
+# 公网域名解析到内网地址，通常是内部域名泄漏或 DNS 重绑定；
+# 过滤后解析直接失败，App 可立即回退，避免拿私有 IP 等连接超时。
+# 不拦 192.168.0.0/16，保留家庭 NAS / 路由器的域名解析。
+# 注意：只有当响应里全部记录都被过滤时才算解析失败；
+# 有公网记录时只是少几条，该域名仍可解析。
+# ============================================================
+dns:
+  block_ips:
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "169.254.0.0/16"
+    - "fc00::/7"
+    - "fe80::/10"
+"""
+
 # ── 静态段 3：MITM 排除 ───────────────────────────────────────
 MITM_GROUPS = [
     ("证书钉扎，解密即断连", [
@@ -339,9 +357,10 @@ def build(found) -> str:
     mitm_n = sum(len(v) for _t, v in MITM_GROUPS)
     return f"""name: 通用增强（合一版 · General Enhanced）
 description: >-
-  三合一：①私有网段直连、组播/链路本地/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、
-  推送、NAS、音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM。
-  真实 IP 名单每天从 GitHub 上游聚合重生成；绕过、直连与 MITM 段静态维护。
+  四合一：①私有网段直连、组播/链路本地/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、
+  推送、NAS、音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM
+  ④DNS 响应里的私网地址（10/8、172.16/12、169.254/16、ULA、链路本地）直接过滤。
+  真实 IP 名单每天从 GitHub 上游聚合重生成；其余段静态维护。
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/general-enhanced
 manual: https://github.com/a13609y/egern-modules-hub/blob/main/rules/general-enhanced/README.md
@@ -355,8 +374,8 @@ compat_arguments_desc: >-
 
 # ============================================================
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
-# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / mitm 段是静态的，
-# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_DIRECT_RULES / MITM_GROUPS。
+# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / dns / mitm 段是静态的，
+# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_DIRECT_RULES / DNS_BLOCK_IPS / MITM_GROUPS。
 # 当前：绕过 {bypass_n} 条 · 真实 IP {total} 条 · MITM 排除 {mitm_n} 条
 # ============================================================
 
@@ -370,6 +389,7 @@ bypass_tunnel_proxy:
 
 {PRIVATE_DIRECT_RULES}
 
+{DNS_BLOCK_IPS}
 # ============================================================
 # 2. 真实 IP 解析（仍走隧道，但不用 Fake IP）
 # Fake IP 会让这些服务拿到虚假地址：联机匹配失败、CDN 调度错、版权/音质校验失败、
