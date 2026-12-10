@@ -7,12 +7,15 @@
   rules/real-ip-domains       （real_ip_domains 核心）
   rules/real-ip-domains-extra （real_ip_domains 扩展）
 
-三段各自怎么维护
-  1. bypass_tunnel_proxy  连接层豁免：绕过隧道 HTTP 代理、改走虚拟接口。组播 / 广播 /
-                          链路本地只能走这一层，规则 DIRECT 兜不住。**静态**（不常变）。
-  2. real_ip_domains      仍走隧道，但不用 Fake IP，Egern 会真的去上游解析并返回真实 IP。
-                          **自动跟随上游**：每天从 GitHub 聚合并重生成。
-  3. mitm.excludes        只声明「别解密这些域名」，不会替任何域名开启 MITM。**静态**。
+几段各自怎么维护
+  1.   bypass_tunnel_proxy  连接层豁免：绕过隧道 HTTP 代理、改走虚拟接口。组播 / 广播 /
+                            本地域名只能走这一层。**静态**（不常变）。
+  1.5  rules                私有网段：当前局域网由系统本地路由处理，进入 Egern 的私有
+                            单播地址 REJECT-NO-DROP 快速失败；TAILSCALE_CIDR 与
+                            127.0.0.0/8 直连。**静态**。
+  2.   real_ip_domains      仍走隧道，但不用 Fake IP，Egern 会真的去上游解析并返回真实 IP。
+                            **自动跟随上游**：每天从 GitHub 聚合并重生成。
+  3.   mitm.excludes        只声明「别解密这些域名」，不会替任何域名开启 MITM。**静态**。
 
 合并的代价：`real_ip_domains` 是纯字符串数组，没有 per-entry 的 disabled 开关，
 所以原「核心 / 扩展」两档在这里并成一个列表。不想要音乐/游戏/工具那几段，
@@ -83,6 +86,7 @@ DROP_PATTERNS = re.compile(
 DROP_EXACT = {
     "*.cn", "*.direct", "*.test", "*.example", "*.invalid", "*.microsoft.com",
     "*", "*.com", "*.net", "*.org", "*.apple.com", "*.icloud.com", "*.qq.com",
+    "*.myqcloud.com", "*.nvidia.com",
 }
 
 # 合法条目：字母数字连字符组成的标签，允许 * 与 ? 通配
@@ -219,27 +223,41 @@ def fetch(url: str, retries: int = 1) -> str:
 
 def collect():
     found = {}
-    for repo, branch, path in EGERN_SOURCES + SURGE_SOURCES:
+    ok_sources = 0
+    sources = EGERN_SOURCES + SURGE_SOURCES
+    for repo, branch, path in sources:
         url = (RAW % (repo, branch)) + "/" + quote(path, safe="/")
         text = fetch(url)
         time.sleep(0.3)
         if not text:
             continue
+        ok_sources += 1
         got = [d for d in parse_blocks(text) if acceptable(d)]
         for d in got:
             found.setdefault(d, set()).add(repo)
         print(f"   {repo}: {len(got)}")
-    return found
+    return found, ok_sources, len(sources)
+
+
+def validate(found, ok_sources, total_sources):
+    """写入前的护栏：上游集体挂掉 / 上游被放毒时不落盘。"""
+    broad = [d for d in found if d.startswith("*.") and len(d[2:].split(".")) <= 2]
+    problems = []
+    if ok_sources < 15:
+        problems.append(f"成功拉取的上游只有 {ok_sources}/{total_sources}")
+    if not 100 <= len(found) <= 220:
+        problems.append(f"real_ip_domains 条数异常：{len(found)}")
+    if len(broad) > 60:
+        problems.append(f"宽泛通配条目异常：{len(broad)}")
+    if problems:
+        raise SystemExit("拒绝写入：" + "；".join(problems))
 
 # ── 静态段 1：绕过隧道（连接层豁免）────────────────────────────
 BYPASS_GROUPS = [
     ("本地与内网名字", [
         "localhost", "*.localhost", "*.local", "*.lan", "*.direct", "*.home.arpa",
     ]),
-    ("IPv4 私有 / 保留", [
-        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
-        "192.168.122.1/32",   # QEMU/libvirt 默认网关
-        "169.254.0.0/16",     # 链路本地
+    ("本机", [
         "127.0.0.0/8",
     ]),
     ("CGNAT / Apple 自有段", [
@@ -249,8 +267,8 @@ BYPASS_GROUPS = [
     ("IPv4 组播 / 广播（mDNS、SSDP、DHCP、NetBIOS）", [
         "224.0.0.0/4", "255.255.255.255/32",
     ]),
-    ("IPv6", [
-        "::1/128", "fe80::/10", "fc00::/7", "ff00::/8",
+    ("IPv6 本机 / 组播", [
+        "::1/128", "ff00::/8",
     ]),
     ("连通性检测与崩溃上报（被劫持会误判「无网络」）", [
         "captive.apple.com", "*.captive.apple.com", "e.crashlytics.com", "*.crashlytics.com",
@@ -264,49 +282,52 @@ BYPASS_GROUPS = [
     ]),
 ]
 
-# ── 静态段 1.5：私有网段真直连 ─────────────────────────────────
-PRIVATE_DIRECT_RULES = """# ============================================================
-# 1.5 私有网段直连规则
-# bypass_tunnel_proxy 只是绕过隧道 HTTP 代理、改走虚拟接口，
-# 规则照样生效；要不走代理必须靠这里的 DIRECT。
+# ── 静态段 1.5：私有网段处理 ───────────────────────────────────
+PRIVATE_RULES = """# ============================================================
+# 1.5 私有网段处理
+# 当前 Wi-Fi 的局域网流量由系统本地路由处理，不应进入 Egern；
+# 凡是进入 Egern 的私有单播地址，视为非当前局域网候选地址，
+# REJECT-NO-DROP 快速失败，避免 App 探活时等连接超时。
+# 前提：主配置不要同时开启 include_all_networks + include_local_networks。
+# no_resolve: true 表示只匹配已解析 IP，不为域名流量触发 DNS 解析。
 # ============================================================
 rules:
   - ip_cidr:
-      match: 10.0.0.0/8
+      match: "{{{TAILSCALE_CIDR}}}"
       policy: DIRECT
-  - ip_cidr:
-      match: 172.16.0.0/12
-      policy: DIRECT
-  - ip_cidr:
-      match: 192.168.0.0/16
-      policy: DIRECT
-  - ip_cidr:
-      match: 169.254.0.0/16
-      policy: DIRECT
+      no_resolve: true
   - ip_cidr:
       match: 127.0.0.0/8
       policy: DIRECT
+      no_resolve: true
   - ip_cidr:
-      match: "{{{TAILSCALE_CIDR}}}"
-      policy: DIRECT"""
-
-# ── 静态段 1.6：DNS 私有地址拦截 ───────────────────────────────
-DNS_BLOCK_IPS = """# ============================================================
-# 1.6 DNS 私有地址拦截
-# 公网域名解析到内网地址，通常是内部域名泄漏或 DNS 重绑定；
-# 过滤后解析直接失败，App 可立即回退，避免拿私有 IP 等连接超时。
-# 不拦 192.168.0.0/16，保留家庭 NAS / 路由器的域名解析。
-# 注意：只有当响应里全部记录都被过滤时才算解析失败；
-# 有公网记录时只是少几条，该域名仍可解析。
-# ============================================================
-dns:
-  block_ips:
-    - "10.0.0.0/8"
-    - "172.16.0.0/12"
-    - "169.254.0.0/16"
-    - "fc00::/7"
-    - "fe80::/10"
-"""
+      match: 10.0.0.0/8
+      policy: REJECT-NO-DROP
+      no_resolve: true
+  - ip_cidr:
+      match: 172.16.0.0/12
+      policy: REJECT-NO-DROP
+      no_resolve: true
+  - ip_cidr:
+      match: 192.168.0.0/16
+      policy: REJECT-NO-DROP
+      no_resolve: true
+  - ip_cidr:
+      match: 169.254.0.0/16
+      policy: REJECT-NO-DROP
+      no_resolve: true
+  - ip_cidr6:
+      match: "::1/128"
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr6:
+      match: "fc00::/7"
+      policy: REJECT-NO-DROP
+      no_resolve: true
+  - ip_cidr6:
+      match: "fe80::/10"
+      policy: REJECT-NO-DROP
+      no_resolve: true"""
 
 # ── 静态段 3：MITM 排除 ───────────────────────────────────────
 MITM_GROUPS = [
@@ -357,10 +378,9 @@ def build(found) -> str:
     mitm_n = sum(len(v) for _t, v in MITM_GROUPS)
     return f"""name: 通用增强（合一版 · General Enhanced）
 description: >-
-  四合一：①私有网段直连、组播/链路本地/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、
-  推送、NAS、音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM
-  ④DNS 响应里的私网地址（10/8、172.16/12、169.254/16、ULA、链路本地）直接过滤。
-  真实 IP 名单每天从 GitHub 上游聚合重生成；其余段静态维护。
+  三合一：①当前局域网由系统本地路由处理，进入 Egern 的私有单播地址快速拒绝，
+  组播/本地域名绕过隧道 HTTP 代理 ②门户检测、STUN、主机联机、NTP、推送、NAS、
+  音乐版权等用真实 IP 解析（不用 Fake IP）③证书钉扎与系统关键服务不做 MITM。
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/general-enhanced
 manual: https://github.com/a13609y/egern-modules-hub/blob/main/rules/general-enhanced/README.md
@@ -374,22 +394,20 @@ compat_arguments_desc: >-
 
 # ============================================================
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
-# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / dns / mitm 段是静态的，
-# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_DIRECT_RULES / DNS_BLOCK_IPS / MITM_GROUPS。
+# （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / mitm 段是静态的，
+# 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_RULES / MITM_GROUPS。
 # 当前：绕过 {bypass_n} 条 · 真实 IP {total} 条 · MITM 排除 {mitm_n} 条
 # ============================================================
 
 # ============================================================
 # 1. 绕过隧道（连接层豁免）
-# 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，直接由物理链路发出。
+# 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，规则仍会继续匹配。
 # 组播 / 广播 / 链路本地只能走这一层，rules 里的 DIRECT 兜不住。
 # ============================================================
 bypass_tunnel_proxy:
 {render_static(BYPASS_GROUPS)}
 
-{PRIVATE_DIRECT_RULES}
-
-{DNS_BLOCK_IPS}
+{PRIVATE_RULES}
 # ============================================================
 # 2. 真实 IP 解析（仍走隧道，但不用 Fake IP）
 # Fake IP 会让这些服务拿到虚假地址：联机匹配失败、CDN 调度错、版权/音质校验失败、
@@ -418,25 +436,27 @@ def main():
     args = ap.parse_args()
 
     print("拉上游:")
-    found = collect()
+    found, ok_sources, total_sources = collect()
+    validate(found, ok_sources, total_sources)
     content = build(found)
-    real_n = len(found)
-    print(f"去重后 real_ip_domains {real_n} 条（已剔除银行/运营商/支付/占位）")
+    print(f"上游成功 {ok_sources}/{total_sources}；去重后 real_ip_domains {len(found)} 条")
 
     if args.dry_run:
         print(content)
         return
 
     old = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
-    if old != content:
-        OUT.write_text(content, encoding="utf-8")
-        print(f"写入 {OUT.name}")
-    else:
+    if args.check:
+        print(f"{OUT.name} {'有变化' if old != content else '无变化'}")
+        sys.exit(1 if old != content else 0)
+
+    if old == content:
         print(f"{OUT.name} 无变化")
-        if args.check:
-            return
-    if args.check and old != content:
-        sys.exit(1)
+        return
+    tmp = OUT.with_suffix(".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(OUT)
+    print(f"写入 {OUT.name}")
 
 
 if __name__ == "__main__":

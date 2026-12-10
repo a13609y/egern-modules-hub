@@ -43,7 +43,7 @@ jobs:
           real = d['real_ip_domains']
           mitm = d['mitm']['hostnames']['excludes']
 
-          assert len(bypass) >= 35, f'bypass 只有 {len(bypass)} 条'
+          assert len(bypass) >= 30, f'bypass 只有 {len(bypass)} 条'
           assert len(real) >= 120, f'real_ip 只有 {len(real)} 条'
           assert len(mitm) >= 10, f'mitm 排除只有 {len(mitm)} 条'
 
@@ -53,20 +53,30 @@ jobs:
           assert 'compat_arguments_desc' in d, 'compat_arguments_desc 丢了'
           assert 'env_schema' not in d, 'env_schema 已废弃（设置页做不出模块级开关），别加回来'
 
-          # —— 私有网段 DIRECT 规则 ——
+          # —— 1.5 私有网段处理 ——
+          assert 'dns' not in d, 'dns 段已移除（DNS 拦截方案作废），别加回来'
           rules = d.get('rules') or []
-          direct = [r['ip_cidr']['match'] for r in rules
-                    if r.get('ip_cidr') and r['ip_cidr'].get('policy') == 'DIRECT']
-          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
-                       '169.254.0.0/16', '127.0.0.0/8'):
-              assert cidr in direct, f'私有网段直连缺 {cidr}'
-          assert any('TAILSCALE_CIDR' in x for x in direct), 'TAILSCALE_CIDR 直连规则丢了'
-
-          # —— 1.6 DNS 私有地址拦截 ——
-          blocked = (d.get('dns') or {}).get('block_ips') or []
-          for cidr in ('10.0.0.0/8', '172.16.0.0/12', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'):
-              assert cidr in blocked, f'dns.block_ips 缺 {cidr}'
-          assert '192.168.0.0/16' not in blocked, '192.168 不能拦（家庭 NAS / 路由器）'
+          got = {}
+          for r in rules:
+              for kind in ('ip_cidr', 'ip_cidr6'):
+                  if r.get(kind):
+                      got[r[kind]['match']] = (r[kind].get('policy'), r[kind].get('no_resolve'))
+          expect = {
+              '{{{TAILSCALE_CIDR}}}': 'DIRECT',
+              '127.0.0.0/8': 'DIRECT',
+              '::1/128': 'DIRECT',
+              '10.0.0.0/8': 'REJECT-NO-DROP',
+              '172.16.0.0/12': 'REJECT-NO-DROP',
+              '192.168.0.0/16': 'REJECT-NO-DROP',
+              '169.254.0.0/16': 'REJECT-NO-DROP',
+              'fc00::/7': 'REJECT-NO-DROP',
+              'fe80::/10': 'REJECT-NO-DROP',
+          }
+          for cidr, policy in expect.items():
+              assert cidr in got, f'1.5 规则缺 {cidr}'
+              assert got[cidr][0] == policy, f'{cidr} 策略应为 {policy}，实际 {got[cidr][0]}'
+              assert got[cidr][1] is True, f'{cidr} 必须带 no_resolve: true'
+          assert len(bypass_bad := [x for x in bypass if any(k in x for k in ('10.0.0.0/8', '192.168.', '169.254.', 'fc00:', 'fe80:'))]) == 0, f'私有网段不该留在 bypass：{bypass_bad}'
 
           # —— 格式 / 去重 ——
           assert len(real) == len(set(x.lower() for x in real)), 'real_ip 有重复条目'
