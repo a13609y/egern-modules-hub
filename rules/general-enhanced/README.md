@@ -15,7 +15,7 @@
 https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/general-enhanced/general-enhanced.yaml
 ```
 
-模块本身没有设置页开关。唯一的参数是模块级 `compat_arguments`：`TAILSCALE_CIDR` 默认 `0.0.0.0/32`（不绕过 CGNAT 段）。需要 Tailscale / ZeroTier 整段直连时，在**主配置**引用本模块的地方传参：
+模块本身没有设置页开关。参数是模块级 `compat_arguments`：`TAILSCALE_CIDR` 默认 `0.0.0.0/32`（不绕过 CGNAT 段）、`TAILSCALE6_CIDR` 默认 `::/128`（不绕过 Tailscale IPv6 段）。需要 Tailscale / ZeroTier 整段直连时，在**主配置**引用本模块的地方传参：
 
 ```yaml
 modules:
@@ -23,6 +23,7 @@ modules:
     url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/general-enhanced/general-enhanced.yaml
     compat_arguments:
       TAILSCALE_CIDR: "100.64.0.0/10"
+      TAILSCALE6_CIDR: "fd7a:115c:a1e0::/48"
 ```
 
 > 前提：主配置**不要**同时开启 `include_all_networks` 和 `include_local_networks`。开了之后当前 Wi-Fi 的局域网流量也会进隧道，1.5 段会把它们一起 `REJECT-NO-DROP`，家里 NAS / 路由器面板就都连不上了。
@@ -45,21 +46,22 @@ modules:
 
 Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网段这些没有域名或域名不可靠的流量 —— 这些必须靠连接层豁免。另外运营商 App、银行 App 常主动探测代理，直连成功率更高。
 
-命中这段的流量**绕过隧道 HTTP 代理、改走虚拟接口**：DNS 劫持、Fake IP、MITM 都不生效。注意它并不等于「DIRECT」—— 规则照样匹配，只是这批流量根本进不到规则层。
+命中这段的流量**绕过隧道 HTTP 代理、改走虚拟接口（VIF）**。注意它并不等于「DIRECT」—— 规则仍会继续匹配，1.5 段的策略照样生效。
 
-**私有网段为什么必须留在这里**：浏览器走系统 HTTP 代理时，访问路由器网关（`192.168.1.1` 这类）的流量会进 Egern；如果它不在 bypass 里，就会被下面 1.5 段的 `REJECT-NO-DROP` 拦掉，表现为「网关打不开」。实测确认过这一点，所以私有网段虽然规则层要拒，连接层仍必须先放行。
+**私有网段目前也写在这一段**：这是现状，不是单独验证过的必要条件。实测能确认的只有一件事——只有 bypass 还不够，真正让上级网关打开的是 1.5 段里 `80/8080` 的 `and` 例外。
 
 ### 1.5 rules（私有网段处理）
 
-当前局域网流量大部分由系统本地路由处理，但仍有一部分会进 Egern（典型是浏览器走系统 HTTP 代理去访问网关）。所以两层配合：**连接层先按上面第 1 段的 `bypass_tunnel_proxy` 放行**，只有漏过来的私有单播才落到规则层，快速失败而不是干等超时：
+`bypass_tunnel_proxy` 只是绕过隧道 HTTP 代理、改走 VIF，流量随后照常进入规则层匹配。所以这一段的策略对私有地址真正生效，不需要靠 bypass「兜住」：
 
 | 网段 | 策略 | 说明 |
 | --- | --- | --- |
 | `{{{TAILSCALE_CIDR}}}` | `DIRECT` | Tailscale / ZeroTier，默认 `0.0.0.0/32` 不匹配任何地址 |
 | `127.0.0.0/8` | `DIRECT` | 本机回环 |
+| 同上四段（`10/8`、`172.16/12`、`192.168/16`、`169.254/16`）**且 `dest_port` 为 `80/8080`** | `DIRECT` | 上级路由 / NAS / 打印机的网页管理页，用 `and` 规则单独放行（排在拒绝规则前面） |
 | `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16` | `REJECT-NO-DROP` | 非当前局域网的私有单播，快速失败 |
-| 同上四段 **且 `dest_port` 为 `80/8080`** | `DIRECT` | 上级路由 / NAS / 打印机的网页管理页，用 `and` 规则单独放行 |
 | `::1/128` | `DIRECT` | 本机回环 |
+| `{{{TAILSCALE6_CIDR}}}` | `DIRECT` | Tailscale IPv6，默认 `::/128` 不匹配任何地址 |
 | `fc00::/7`、`fe80::/10` | `REJECT-NO-DROP` | ULA / 链路本地 |
 
 每条 IP 规则都带 `no_resolve: true`：只匹配**已解析**的 IP，不会为了域名流量额外触发一次 DNS 解析（否则域名规则和 IP 规则互相拉扯，容易绕成环）。
@@ -68,9 +70,9 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 
 代价：公司内网域名（`*.corp` → `10.x`）、另一处房子的 NAS（`192.168.x`）都会连不上 —— 它们本来也连不上，只是从「等 30 秒超时」变成「立刻失败」。
 
-如果网关、NAS、路由器面板仍然打不开，说明这批流量连规则层也进了（bypass 没兜住），那时再加 `ssid` / `bssid` 例外（只在自己家的 Wi-Fi 下放行私有地址）。
+如果还有**非 80/8080 端口**的本地服务打不开（例如只走 HTTPS 443 的路由器面板），才考虑加 `ssid` / `bssid` 例外：只在自己家的 Wi-Fi 下放行私有地址。
 
-⚠️ 文档没写清模块 `rules` 与主配置 `rules` 的先后。装上后去分析页看一条 `192.168.x` 连接：策略是 `REJECT-NO-DROP` 就对了；若还是走代理，把这 9 条挪到主配置 `rules` 最前面。
+这 14 条规则在实机上是生效的（分析页能看到 `192.168.x:80` 走 `DIRECT`、`:443` 走 `REJECT-NO-DROP`），模块 `rules` 与主配置的先后顺序不需要再手动调整。
 
 ### 2. real_ip_domains（走隧道，但用真实 IP）
 

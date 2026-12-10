@@ -10,9 +10,9 @@
 几段各自怎么维护
   1.   bypass_tunnel_proxy  连接层豁免：绕过隧道 HTTP 代理、改走虚拟接口。组播 / 广播 /
                             本地域名只能走这一层。**静态**（不常变）。
-  1.5  rules                私有网段：当前局域网由系统本地路由处理，进入 Egern 的私有
-                            单播地址 REJECT-NO-DROP 快速失败；TAILSCALE_CIDR 与
-                            127.0.0.0/8 直连。**静态**。
+  1.5  rules                私有网段：进入 Egern 的私有单播地址 REJECT-NO-DROP 快速失败；
+                            私有地址的 80/8080 端口、127.0.0.0/8、::1/128、
+                            TAILSCALE_CIDR / TAILSCALE6_CIDR 直连。**静态**。
   2.   real_ip_domains      仍走隧道，但不用 Fake IP，Egern 会真的去上游解析并返回真实 IP。
                             **自动跟随上游**：每天从 GitHub 聚合并重生成。
   3.   mitm.excludes        只声明「别解密这些域名」，不会替任何域名开启 MITM。**静态**。
@@ -87,6 +87,7 @@ DROP_EXACT = {
     "*.cn", "*.direct", "*.test", "*.example", "*.invalid", "*.microsoft.com",
     "*", "*.com", "*.net", "*.org", "*.apple.com", "*.icloud.com", "*.qq.com",
     "*.myqcloud.com", "*.nvidia.com",
+    "*.ea.com", "*.home", "*.jjvip8.com",
 }
 
 # 合法条目：字母数字连字符组成的标签，允许 * 与 ? 通配
@@ -247,7 +248,7 @@ def validate(found, ok_sources, total_sources):
         problems.append(f"成功拉取的上游只有 {ok_sources}/{total_sources}")
     if not 100 <= len(found) <= 220:
         problems.append(f"real_ip_domains 条数异常：{len(found)}")
-    if len(broad) > 60:
+    if len(broad) > 52:
         problems.append(f"宽泛通配条目异常：{len(broad)}")
     if problems:
         raise SystemExit("拒绝写入：" + "；".join(problems))
@@ -273,6 +274,7 @@ BYPASS_GROUPS = [
     ]),
     ("IPv6 本机 / 私有 / 组播", [
         "::1/128",
+        "{{{TAILSCALE6_CIDR}}}",
         "fc00::/7",
         "fe80::/10",
         "ff00::/8",
@@ -292,10 +294,9 @@ BYPASS_GROUPS = [
 # ── 静态段 1.5：私有网段处理 ───────────────────────────────────
 PRIVATE_RULES = """# ============================================================
 # 1.5 私有网段处理
-# 当前局域网流量多数由系统本地路由处理，少数仍会进 Egern（例如浏览器走系统
-# HTTP 代理访问网关），这部分先由上面的 bypass_tunnel_proxy 在连接层放行；
-# 真正漏到规则层的私有单播地址，视为非当前局域网候选地址，
-# REJECT-NO-DROP 快速失败，避免 App 探活时等连接超时。
+# 私有单播地址进入规则层后 REJECT-NO-DROP 快速失败，避免 App 探活时等连接超时。
+# bypass_tunnel_proxy 只是绕过隧道 HTTP 代理、改走 VIF，规则仍会匹配；
+# 上级网关是下面 80/8080 的 and 例外打开的（实测）。
 # 前提：主配置不要同时开启 include_all_networks + include_local_networks。
 # no_resolve: true 表示只匹配已解析 IP，不为域名流量触发 DNS 解析。
 # 私有网段同时在 bypass_tunnel_proxy 里：连接层先绕过的流量根本到不了这里，
@@ -362,6 +363,10 @@ rules:
       no_resolve: true
   - ip_cidr6:
       match: "::1/128"
+      policy: DIRECT
+      no_resolve: true
+  - ip_cidr6:
+      match: "{{{TAILSCALE6_CIDR}}}"
       policy: DIRECT
       no_resolve: true
   - ip_cidr6:
@@ -432,9 +437,12 @@ icon: network
 
 compat_arguments:
   TAILSCALE_CIDR: "0.0.0.0/32"
+  TAILSCALE6_CIDR: "::/128"
 compat_arguments_desc: >-
   TAILSCALE_CIDR：默认 0.0.0.0/32 不绕过。需要整段直连时，
   在主配置引用本模块处写 compat_arguments: {{TAILSCALE_CIDR: "100.64.0.0/10"}}。
+  TAILSCALE6_CIDR：默认 ::/128 不绕过。需要 Tailscale IPv6 直连时，
+  写 compat_arguments: {{TAILSCALE6_CIDR: "fd7a:115c:a1e0::/48"}}。
 
 # ============================================================
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
@@ -446,8 +454,8 @@ compat_arguments_desc: >-
 # ============================================================
 # 1. 绕过隧道（连接层豁免）
 # 命中这里的目标绕过隧道 HTTP 代理、改走虚拟接口，规则仍会继续匹配。
-# 私有网段 / 链路本地 / 组播 / 广播只能走这一层：浏览器的系统代理也走这里，
-# 少了它，内网网关地址会落到规则层被 1.5 段拒掉。
+# 私有网段 / 链路本地 / 组播 / 广播放在这一层：绕过隧道 HTTP 代理、改走 VIF。
+# 注意这并不等于 DIRECT —— 规则仍会匹配；网关能打开靠的是 1.5 段 80/8080 的例外。
 # ============================================================
 bypass_tunnel_proxy:
 {render_static(BYPASS_GROUPS)}

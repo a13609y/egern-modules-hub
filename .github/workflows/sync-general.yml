@@ -63,6 +63,7 @@ jobs:
                       got[r[kind]['match']] = (r[kind].get('policy'), r[kind].get('no_resolve'))
           expect = {
               '{{{TAILSCALE_CIDR}}}': 'DIRECT',
+              '{{{TAILSCALE6_CIDR}}}': 'DIRECT',
               '127.0.0.0/8': 'DIRECT',
               '::1/128': 'DIRECT',
               '10.0.0.0/8': 'REJECT-NO-DROP',
@@ -96,6 +97,9 @@ jobs:
           for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16',
                        '169.254.0.0/16', 'fc00::/7', 'fe80::/10'):
               assert cidr in bypass, f'bypass 缺少 {cidr}'
+          assert any('TAILSCALE6_CIDR' in x for x in bypass), 'TAILSCALE6_CIDR 占位丢了'
+          assert d['compat_arguments'].get('TAILSCALE6_CIDR') == '::/128', 'compat_arguments.TAILSCALE6_CIDR 丢了'
+          assert len(rules) == 14, f'1.5 段规则应为 14 条，实际 {len(rules)}'
 
           # —— 格式 / 去重 ——
           assert len(real) == len(set(x.lower() for x in real)), 'real_ip 有重复条目'
