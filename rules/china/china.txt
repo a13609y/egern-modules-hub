@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8467 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4140 / IPv6 1290
+# 后缀 8467 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4139 / IPv6 1291
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -9984,6 +9984,7 @@ IP-CIDR,110.173.16.0/20,no-resolve
 IP-CIDR,110.173.32.0/20,no-resolve
 IP-CIDR,111.210.0.0/20,no-resolve
 IP-CIDR,113.31.144.0/20,no-resolve
+IP-CIDR,113.45.96.0/20,no-resolve
 IP-CIDR,113.47.112.0/20,no-resolve
 IP-CIDR,113.47.208.0/20,no-resolve
 IP-CIDR,113.47.240.0/20,no-resolve
@@ -10305,7 +10306,7 @@ IP-CIDR,110.172.200.0/21,no-resolve
 IP-CIDR,110.173.8.0/21,no-resolve
 IP-CIDR,111.118.200.0/21,no-resolve
 IP-CIDR,113.21.232.0/21,no-resolve
-IP-CIDR,113.45.104.0/21,no-resolve
+IP-CIDR,113.45.112.0/21,no-resolve
 IP-CIDR,113.47.96.0/21,no-resolve
 IP-CIDR,113.47.200.0/21,no-resolve
 IP-CIDR,113.47.232.0/21,no-resolve
@@ -11121,8 +11122,6 @@ IP-CIDR,111.223.12.0/22,no-resolve
 IP-CIDR,111.228.80.0/22,no-resolve
 IP-CIDR,111.235.156.0/22,no-resolve
 IP-CIDR,111.235.160.0/22,no-resolve
-IP-CIDR,113.45.96.0/22,no-resolve
-IP-CIDR,113.45.112.0/22,no-resolve
 IP-CIDR,113.45.120.0/22,no-resolve
 IP-CIDR,113.47.104.0/22,no-resolve
 IP-CIDR,113.59.224.0/22,no-resolve
@@ -11145,6 +11144,7 @@ IP-CIDR,116.196.152.0/22,no-resolve
 IP-CIDR,116.196.220.0/22,no-resolve
 IP-CIDR,116.198.72.0/22,no-resolve
 IP-CIDR,116.214.128.0/22,no-resolve
+IP-CIDR,116.218.152.0/22,no-resolve
 IP-CIDR,117.48.100.0/22,no-resolve
 IP-CIDR,117.72.248.0/22,no-resolve
 IP-CIDR,117.73.252.0/22,no-resolve
@@ -11598,7 +11598,6 @@ IP-CIDR,111.235.170.0/23,no-resolve
 IP-CIDR,111.235.172.0/23,no-resolve
 IP-CIDR,111.235.178.0/23,no-resolve
 IP-CIDR,111.235.180.0/23,no-resolve
-IP-CIDR,113.45.102.0/23,no-resolve
 IP-CIDR,113.47.108.0/23,no-resolve
 IP-CIDR,114.67.60.0/23,no-resolve
 IP-CIDR,114.111.0.0/23,no-resolve
@@ -13905,6 +13904,7 @@ IP-CIDR6,2407:7d00:1::/48,no-resolve
 IP-CIDR6,2407:8f40:2::/48,no-resolve
 IP-CIDR6,2407:b380:8000::/48,no-resolve
 IP-CIDR6,2408:4000:103::/48,no-resolve
+IP-CIDR6,2408:4016:1::/48,no-resolve
 IP-CIDR6,2408:8000::/48,no-resolve
 IP-CIDR6,2408:8120:1::/48,no-resolve
 IP-CIDR6,2408:8120:2::/48,no-resolve
