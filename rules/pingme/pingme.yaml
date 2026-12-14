@@ -5,7 +5,7 @@ icon: https://raw.githubusercontent.com/axhani/icon/refs/heads/main/pingme&wetal
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pingme
 
 compat_arguments:
-  CAPTURE_ENABLED: false
+  CAPTURE_DISABLED: false
   SIGN_DISABLED: false
   VIDEO_DISABLED: false
   CRON_SIGN: "30 * * * *"
@@ -14,9 +14,9 @@ compat_arguments:
   VIDEO_TIMEOUT: 300
 
 compat_arguments_schema:
-  CAPTURE_ENABLED:
+  CAPTURE_DISABLED:
     name: "禁用账号抓取"
-    description: "开启后抓包脚本不再处理任何请求（装好后正常使用时不要再开）"
+    description: "开启即停止抓取；从旧版升级时请重新确认此开关。"
     options:
       - true
       - false
@@ -40,7 +40,7 @@ compat_arguments_schema:
 
   CRON_SIGN:
     name: "签到 cron"
-    description: "签到脚本的触发时间（5 段标准 cron）。默认全天每小时第 30 分触发：脚本按每个账号「上次服务端确认成功」的时间戳判断是否已满 24 小时，不足就跳过、满了才签，失败（未满 24h / HTTP 非 2xx / 返回非 JSON / 网络错误）不记录成功，等下一个整点自动重试。所以每小时触发≠每小时签到，实际每个账号每天签一次"
+    description: "默认每小时 30 分检查。明确今日已签则当天静默；成功后满 24 小时再签，差 90 秒以内等待到期。其他失败下次调度再试。"
     default_value: "30 * * * *"
 
   SIGN_TIMEOUT:
@@ -64,13 +64,15 @@ scriptings:
       match: "^https://api[.]pingmeapp[.]net/app/queryBalanceAndBonus"
       script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-capture.js"
       timeout: 10
-      disabled: {{{CAPTURE_ENABLED}}}
+      disabled: {{{CAPTURE_DISABLED}}}
 
   - schedule:
       name: "自动签到"
       cron: "{{{CRON_SIGN}}}"
       script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js"
       timeout: {{{SIGN_TIMEOUT}}}
+      env:
+        PM_TIMEOUT: "{{{SIGN_TIMEOUT}}}"
       disabled: {{{SIGN_DISABLED}}}
 
   - schedule:
@@ -78,6 +80,8 @@ scriptings:
       cron: "{{{CRON_VIDEO}}}"
       script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js"
       timeout: {{{VIDEO_TIMEOUT}}}
+      env:
+        PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"
       disabled: {{{VIDEO_DISABLED}}}
 
 mitm:

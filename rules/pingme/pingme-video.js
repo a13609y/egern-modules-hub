@@ -6,7 +6,7 @@
 本脚本只做「看视频得奖励」循环，签到已拆到独立的 pingme-sign.js，各自独立 cron。
 视频奖励每次运行按 MAX_VIDEO 次循环，每次间隔 VIDEO_DELAY 毫秒（默认 5 次 / 8 秒）。
 */
-const SCRIPT_VER = 'video-v1.0.0';
+const SCRIPT_VER = 'video-v1.1.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -28,9 +28,11 @@ const $ = {
   get(url, headers) {
     return new Promise((resolve, reject) => {
       try {
-        $httpClient.get({ url, headers, timeout: 20 }, (err, resp, body) => {
+        const seconds = Math.floor((stopAt - Date.now()) / 1000);
+        if (seconds < 2) return reject({ error: '本轮时间不足' });
+        $httpClient.get({ url, headers, timeout: Math.min(20, seconds) }, (err, resp, body) => {
           if (err) return reject({ error: err.error || String(err) });
-          resolve({ status: (resp && (resp.status || resp.statusCode)) || 200, body });
+          resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body });
         });
       } catch (e) { reject({ error: String(e) }); }
     });
@@ -200,20 +202,44 @@ function getEmail(acc) {
   try { return decodeURIComponent(raw); } catch (e) { return raw; }
 }
 
+function verifiedWrite(key, value) {
+  try {
+    return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
+  } catch (_) { return false; }
+}
+
+function checkedStore(raw) {
+  const store = JSON.parse(raw);
+  const accounts = store && store.accounts;
+  if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) throw Error('账号仓库异常');
+  const ids = Object.keys(accounts);
+  if (store.order === undefined) store.order = ids;
+  if (!Array.isArray(store.order) || new Set(store.order).size !== ids.length ||
+      store.order.length !== ids.length || store.order.some(id => !ids.includes(id) || !accounts[id] || !accounts[id].capture)) {
+    throw Error('账号索引异常');
+  }
+  return store;
+}
+
+const runtimeEnv = (typeof ctx !== 'undefined' && ctx.env) ||
+  (typeof $env !== 'undefined' && $env) ||
+  (typeof $environment !== 'undefined' && $environment) || {};
+const budgetSeconds = Number(runtimeEnv.PM_TIMEOUT) || 300;
+const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
 function loadAccounts() {
   const out = { list: [] };
-  const raw = $.getdata(STORE_KEY);
-  if (raw) {
+  const raw = $persistentStore.read(STORE_KEY);
+  if (raw != null) {
     try {
-      const store = JSON.parse(raw);
+      const store = checkedStore(raw);
       const accounts = store.accounts || {};
       const order = Array.isArray(store.order) ? store.order : Object.keys(accounts);
       out.list = order.filter(id => accounts[id]).map((id, i) => ({
         id, alias: accounts[id].alias || `账号${i + 1}`, email: getEmail(accounts[id]),
         capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0
       }));
-      if (out.list.length) return out;
-    } catch (e) { $.log('账号仓库解析失败', String(e)); }
+      return out;
+    } catch (e) { throw Error('账号仓库异常，已停止；未回退旧账号。'); }
   }
   const legacy = $.getdata(LEGACY_KEY);
   if (legacy) {
@@ -227,16 +253,16 @@ function loadAccounts() {
 }
 
 function removeAccount(id) {
-  if (!id || id === 'legacy') return false;
+  if (!id) return false;
+  if (id === 'legacy') return verifiedWrite(LEGACY_KEY, 'null');
   const raw = $.getdata(STORE_KEY);
   if (!raw) return false;
   try {
-    const store = JSON.parse(raw);
+    const store = checkedStore(raw);
     if (!store.accounts || !store.accounts[id]) return false;
     delete store.accounts[id];
     store.order = (store.order || []).filter(x => x !== id);
-    $.setdata(JSON.stringify(store), STORE_KEY);
-    return true;
+    return verifiedWrite(STORE_KEY, JSON.stringify(store));
   } catch (e) { return false; }
 }
 
@@ -259,7 +285,7 @@ function runAccount(acc) {
     const override = useFakeId ? fakeDeviceId : null;
     return $.get(buildUrl(path, acc.capture, override), headers).catch(err => {
       const m = (err && err.error) || '';
-      if (n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
+      if (Date.now() + 4000 < stopAt && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
         return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1));
       }
       throw err;
@@ -270,6 +296,10 @@ function runAccount(acc) {
     let i = 0;
     function next() {
       if (i >= count) return Promise.resolve();
+      if (Date.now() + VIDEO_DELAY + 2500 >= stopAt) {
+        msgs.push('⏳ 本轮时间不足，提前结束。');
+        return Promise.resolve();
+      }
       return new Promise(resolve => {
         setTimeout(() => {
           i++;
@@ -278,7 +308,7 @@ function runAccount(acc) {
               const d = JSON.parse(res.body);
               if (d.retcode === 0) {
                 flag.videoCount++;
-                const bonus = (d.result && d.result.bonus) || '?';
+                const bonus = d.result && d.result.bonus != null ? d.result.bonus : '?';
                 if (typeof bonus === 'number') flag.gotCoins += bonus;
                 msgs.push(`🎬 视频${i}：+${bonus} Coins`);
                 resolve(next());
@@ -330,24 +360,44 @@ function runAccount(acc) {
 async function main() {
   const { list } = loadAccounts();
   if (!list.length) {
-    $.msg(`⚠️ ${NAME}`, '未抓到任何账号', '请先打开 PingMe 触发一次抓包');
+    const key = 'pingme_empty_notice_v1';
+    const date = new Date(Date.now());
+    const today = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+    if ($.getdata(key) !== today) {
+      $.msg(`⚠️ ${NAME}`, '暂无账号', '请检查账号设置。');
+      if (!verifiedWrite(key, today)) $.log('空账号通知日期未保存');
+    }
     return $.done();
   }
 
+  if (budgetSeconds < 51) {
+    $.msg(NAME, '未开始', '当前超时设置过短，本轮未执行。请检查模块超时设置。');
+    return $.done();
+  }
+  let started = 0;
   const texts = [];
   const dead = [];
   for (let i = 0; i < list.length; i++) {
+    if (Date.now() + 40000 >= stopAt) {
+      texts.push(`⏳ 时间不足，剩余 ${list.length - i} 个账号未开始。`);
+      break;
+    }
     const acc = list[i];
+    started++;
     const tag = `【账号${i + 1}/${list.length} ${acc.alias}】` + (acc.email ? `\n📧 ${acc.email}` : '');
     const r = await runAccount(acc);
     texts.push(tag + '\n' + r.msgs.join('\n'));
-    if (r.flag.deregistered && removeAccount(acc.id)) dead.push(acc.alias);
+    if (r.flag.deregistered) {
+      if (removeAccount(acc.id)) dead.push(acc.alias);
+      else texts.push('⚠️ 注销账号移除未确认');
+    }
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);
   }
 
   let extra = '';
   if (dead.length) extra = `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
-  $.msg(`🎬 ${NAME} 完成`, `共 ${list.length} 个账号`, texts.join('\n———\n') + extra);
+  const heading = !started ? '未开始' : started < list.length ? '部分执行' : '运行结果';
+  $.msg(`${NAME} · ${heading}`, `已开始 ${started}/${list.length} 个账号`, texts.join('\n———\n') + extra);
   $.log(`${SCRIPT_VER} 结束`);
   $.done();
 }

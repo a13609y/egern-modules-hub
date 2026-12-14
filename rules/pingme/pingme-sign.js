@@ -3,15 +3,10 @@
 @Author：怎么肥事 / 奶思 / yaowuliu
 @date 2026-11-13
 
-仅保留签到：按「每账号上次确认成功的时刻」满 24 小时才再签，失败就等下一个整点自动重试。
-看视频得奖励已拆到独立的 pingme-video.js，各自独立 cron。
-
-【Egern】由 pingme.yaml 的 schedule 调用，cron 默认 "30 * * * *"：
-  全天每小时第 30 分触发一次，脚本不做任何"目标小时"判断，只看每个账号距上次「服务端确认成功」
-  是否已满 24 小时：不足则本次跳过，满了（或从来没有成功记录）就签。成功才写时间戳，业务失败 /
-  非 JSON / HTTP 非 2xx / 网络错误一律不写，下个整点继续重试。
+签到成功保留 24 小时间隔；明确提示今日已签则按设备日期暂停该账号至次日。
+其他失败等下次定时触发再试。
 */
-const SCRIPT_VER = 'sign-v2.0.0';
+const SCRIPT_VER = 'sign-v2.1.0';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -29,9 +24,11 @@ const $ = {
   get(url, headers) {
     return new Promise((resolve, reject) => {
       try {
-        $httpClient.get({ url, headers, timeout: 20 }, (err, resp, body) => {
+        const seconds = Math.floor((stopAt - Date.now()) / 1000);
+        if (seconds < 2) return reject({ error: '本轮时间不足' });
+        $httpClient.get({ url, headers, timeout: Math.min(20, seconds) }, (err, resp, body) => {
           if (err) return reject({ error: err.error || String(err) });
-          resolve({ status: (resp && (resp.status || resp.statusCode)) || 200, body });
+          resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body });
         });
       } catch (e) { reject({ error: String(e) }); }
     });
@@ -42,15 +39,16 @@ const $ = {
 
 /* ---------------- 时间判定：只有「确认成功时刻」才是依据 ---------------- */
 function loadOkMap() {
-  const raw = $.getdata(LAST_OK_KEY);
-  if (!raw) return {};
+  const raw = $persistentStore.read(LAST_OK_KEY);
+  if (raw == null) return {};
   try {
     const obj = JSON.parse(raw);
-    if (!obj || typeof obj !== 'object') return {};
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw Error();
+    if (Object.values(obj).some(v => !Number.isFinite(v))) throw Error();
     const out = {};
     Object.keys(obj).forEach(k => { if (typeof obj[k] === 'number' && Number.isFinite(obj[k])) out[k] = obj[k]; });
     return out;
-  } catch (e) { return {}; }
+  } catch (e) { throw Error('签到记录损坏，已停止写入'); }
 }
 
 function lastOkAt(id) {
@@ -61,7 +59,21 @@ function lastOkAt(id) {
 /* 距上次确认成功不足 24 小时 → 本次不发请求。
    旧键（pingme_sign_last_run_v1，日期字符串）不参与判定：它曾经把「只收到响应」当成功，
    甚至把失败/未满 24h 也记成当天已处理，不能作为成功时间戳，忽略它才能真正按时重试。 */
+function dayKey(nowMs) {
+  const date = new Date(nowMs);
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function todayStoreKey(id) {
+  return `pingme_sign_already_v1_${id}`;
+}
+
+function alreadyToday(message) {
+  return typeof message === 'string' && /^(?:您|你)?(?:今天|今日)已(?:经)?(?:签到过|签过到|签到|签过|签)了?(?:[。！!，,\s]|$)/.test(message.trim());
+}
+
 function needWait(id, nowMs) {
+  if ($.getdata(todayStoreKey(id)) === dayKey(nowMs)) return true;
   const t = lastOkAt(id);
   if (t == null) return false;
   return nowMs - t < INTERVAL_MS;
@@ -72,7 +84,7 @@ function needWait(id, nowMs) {
 function markSuccessAt(id, nowMs) {
   const m = loadOkMap();
   m[id] = nowMs;
-  $.setdata(JSON.stringify(m), LAST_OK_KEY);
+  return verifiedWrite(LAST_OK_KEY, JSON.stringify(m));
 }
 
 /* ---------------- 签名与请求 ---------------- */
@@ -203,12 +215,36 @@ function getEmail(acc) {
   try { return decodeURIComponent(raw); } catch (e) { return raw; }
 }
 
+function verifiedWrite(key, value) {
+  try {
+    return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
+  } catch (_) { return false; }
+}
+
+function checkedStore(raw) {
+  const store = JSON.parse(raw);
+  const accounts = store && store.accounts;
+  if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) throw Error('账号仓库异常');
+  const ids = Object.keys(accounts);
+  if (store.order === undefined) store.order = ids;
+  if (!Array.isArray(store.order) || new Set(store.order).size !== ids.length ||
+      store.order.length !== ids.length || store.order.some(id => !ids.includes(id) || !accounts[id] || !accounts[id].capture)) {
+    throw Error('账号索引异常');
+  }
+  return store;
+}
+
+const runtimeEnv = (typeof ctx !== 'undefined' && ctx.env) ||
+  (typeof $env !== 'undefined' && $env) ||
+  (typeof $environment !== 'undefined' && $environment) || {};
+const budgetSeconds = Number(runtimeEnv.PM_TIMEOUT) || 300;
+const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
 function loadAccounts() {
   const out = { store: null, list: [] };
-  const raw = $.getdata(STORE_KEY);
-  if (raw) {
+  const raw = $persistentStore.read(STORE_KEY);
+  if (raw != null) {
     try {
-      const store = JSON.parse(raw);
+      const store = checkedStore(raw);
       const accounts = store.accounts || {};
       const order = Array.isArray(store.order) ? store.order : Object.keys(accounts);
       out.store = { version: store.version || 1, accounts, order };
@@ -216,8 +252,8 @@ function loadAccounts() {
         id, alias: accounts[id].alias || `账号${i + 1}`, email: getEmail(accounts[id]),
         capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0
       }));
-      if (out.list.length) return out;
-    } catch (e) { $.log('账号仓库解析失败', String(e)); }
+      return out;
+    } catch (e) { throw Error('账号仓库异常，已停止；未回退旧账号。'); }
   }
   // 兼容 pingmeqd.js 时代的单账号抓包键
   const legacy = $.getdata(LEGACY_KEY);
@@ -234,16 +270,16 @@ function loadAccounts() {
 }
 
 function removeAccount(id) {
-  if (!id || id === 'legacy') return false;
+  if (!id) return false;
+  if (id === 'legacy') return verifiedWrite(LEGACY_KEY, 'null');
   const raw = $.getdata(STORE_KEY);
   if (!raw) return false;
   try {
-    const store = JSON.parse(raw);
+    const store = checkedStore(raw);
     if (!store.accounts || !store.accounts[id]) return false;
     delete store.accounts[id];
     store.order = (store.order || []).filter(x => x !== id);
-    $.setdata(JSON.stringify(store), STORE_KEY);
-    return true;
+    return verifiedWrite(STORE_KEY, JSON.stringify(store));
   } catch (e) { return false; }
 }
 
@@ -261,7 +297,7 @@ function signAccount(acc) {
     n = n || 1;
     return $.get(buildUrl(path, acc.capture), headers).catch(err => {
       const m = (err && err.error) || '';
-      if (n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
+      if (Date.now() + 4000 < stopAt && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
         return sleep(1500).then(() => fetchApi(path, n + 1));
       }
       throw err;
@@ -279,22 +315,31 @@ function signAccount(acc) {
   }).then(res => {
     if (!res) return null;
     // 只有 HTTP 2xx + JSON retcode===0 才算「服务端确认成功」，才写成功时间戳。
-    // 业务失败 / 非 JSON / HTTP 非 2xx / 网络错误 一律不写，交给下一个整点重试。
+    // 业务失败 / 非 JSON / HTTP 非 2xx / 网络错误 一律不写，交给下次定时触发重试。
     if (!(typeof res.status === 'number' && res.status >= 200 && res.status < 300)) {
-      msgs.push(`❌ 签到：HTTP ${res.status}（未确认成功，下个整点重试）`);
+      msgs.push(`❌ 签到：HTTP ${res.status}（未确认成功，下次定时触发重试）`);
       return fetchApi('queryBalanceAndBonus');
     }
     let d = null;
     try { d = JSON.parse(res.body); } catch (e) { d = null; }
     if (!d || typeof d !== 'object') {
-      msgs.push('❌ 签到：响应不是 JSON（未确认成功，下个整点重试）');
+      msgs.push('❌ 签到：响应不是 JSON（未确认成功，下次定时触发重试）');
       return fetchApi('queryBalanceAndBonus');
     }
     if (d.retcode === 0) {
-      markSuccessAt(acc.id, Date.now());
-      msgs.push(`✅ 签到：${(d.result && d.result.bonusHint ? d.result.bonusHint : (d.retmsg || '')).replace(/\n/g, ' ')}`);
+      flag.confirmed = true;
+      const saved = markSuccessAt(acc.id, Date.now());
+      if (!saved) msgs.push('⚠️ 成功时间保存未确认，可能重复提醒。');
+      msgs.push(`✅ 签到：${String(d.result && d.result.bonusHint || d.retmsg || '成功').replace(/\n/g, ' ')}`);
+    } else if (alreadyToday(d.retmsg)) {
+      const key = todayStoreKey(acc.id);
+      const day = dayKey(Date.now());
+      msgs.push(verifiedWrite(key, day)
+        ? 'ℹ️ 今天已签到，今天不再请求，明天再检查。'
+        : '⚠️ 今天已签到，但暂停记录保存失败，可能再次提醒。');
+      return null;
     } else {
-      msgs.push(`⚠️ 签到：${d.retmsg}（未确认成功，下个整点重试）`);
+      msgs.push(`⚠️ 签到：${d.retmsg}（未确认成功，下次定时触发重试）`);
       if (isDeregistered(d.retmsg)) flag.deregistered = true;
     }
     return fetchApi('queryBalanceAndBonus');
@@ -303,12 +348,16 @@ function signAccount(acc) {
       try {
         const d = JSON.parse(res.body);
         if (d.retcode === 0) msgs.unshift(`💰 最新余额：${d.result.balance} Coins`);
-      } catch (e) { $.log('查询最新余额解析失败'); }
+      } catch (e) { msgs.push('⚠️ 最新余额解析失败'); }
     }
     return { msgs, flag };
   }).catch(err => {
+    if (flag.confirmed) {
+      msgs.push('⚠️ 最新余额查询失败，签到已成功。');
+      return { msgs, flag };
+    }
     flag.networkFail = true;
-    msgs.push(`❌ 网络请求失败，稍后整点会自动重试：${(err && err.error) || String(err)}`);
+    msgs.push(`❌ 网络请求失败，下次定时触发会自动重试：${(err && err.error) || String(err)}`);
     return { msgs, flag };
   });
 }
@@ -318,41 +367,73 @@ async function main() {
   const nowMs = Date.now();
   const now = new Date(nowMs);
   const hhmm = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
-  $.log(`触发时间 ${hhmm}，按每账号上次确认成功时刻判断是否满 24h`);
+  $.log(`触发时间 ${hhmm}，按账号检查今日已签状态和 24h 间隔`);
 
   const { list } = loadAccounts();
   if (!list.length) {
-    $.msg(`⚠️ ${NAME}`, '未抓到任何账号', '请先打开 PingMe 触发一次抓包');
+    const key = 'pingme_empty_notice_v1';
+    const date = new Date(Date.now());
+    const today = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+    if ($.getdata(key) !== today) {
+      $.msg(`⚠️ ${NAME}`, '暂无账号', '请检查账号设置。');
+      if (!verifiedWrite(key, today)) $.log('空账号通知日期未保存');
+    }
     return $.done();
   }
 
-  // 只看 24h：不足的跳过，满了或从未成功过的进入待签队列
+  // 跳过今日已签或未满 24 小时的账号
   const pending = [];
   let waitCount = 0;
   list.forEach(acc => {
-    if (needWait(acc.id, nowMs)) { waitCount++; return; }
+    if (needWait(acc.id, nowMs)) {
+      const remaining = lastOkAt(acc.id) + INTERVAL_MS - nowMs;
+      if (remaining <= 0 || remaining > 90000 || $.getdata(todayStoreKey(acc.id)) === dayKey(nowMs)) {
+        waitCount++; return;
+      }
+    }
     pending.push(acc);
   });
 
   if (!pending.length) {
-    $.log(`全部 ${waitCount} 个账号距上次确认成功不足 24 小时，本次跳过`);
+    $.log(`全部 ${waitCount} 个账号今日已签或距上次成功不足 24 小时，本次跳过`);
     return $.done();
   }
 
+  if (budgetSeconds < 19) {
+    $.msg(NAME, '未开始', '当前超时设置过短，本轮未执行。请检查模块超时设置。');
+    return $.done();
+  }
+  let started = 0;
   const texts = [];
   const dead = [];
   for (let i = 0; i < pending.length; i++) {
+    if (Date.now() + 8000 >= stopAt) {
+      texts.push(`⏳ 时间不足，剩余 ${pending.length - i} 个账号未开始。`);
+      break;
+    }
     const acc = pending[i];
+    const remaining = lastOkAt(acc.id) + INTERVAL_MS - Date.now();
+    if (remaining > 0 && Date.now() + remaining + 8000 < stopAt) await sleep(remaining + 50);
+    if (needWait(acc.id, Date.now())) {
+      texts.push(`⏳ ${acc.alias}：距上次成功不足 24 小时，本轮剩余时间不足以等待，已跳过。`);
+      continue;
+    }
+    started++;
     const tag = `【账号${i + 1}/${pending.length} ${acc.alias}】` + (acc.email ? `\n📧 ${acc.email}` : '');
     const r = await signAccount(acc);
     texts.push(tag + '\n' + r.msgs.join('\n'));
-    if (r.flag.deregistered && removeAccount(acc.id)) dead.push(acc.alias);
+    if (r.flag.deregistered) {
+      if (removeAccount(acc.id)) dead.push(acc.alias);
+      else texts.push('⚠️ 注销账号移除未确认');
+    }
     if (i < pending.length - 1) await sleep(2500);
   }
 
+  if (!texts.length) return $.done();
   let extra = '';
   if (dead.length) extra = `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
-  $.msg(`🎉 ${NAME} 完成`, 'PingMe 自动签到', texts.join('\n———\n') + extra);
+  const heading = !started ? '未开始' : started < pending.length ? '部分执行' : '运行结果';
+  $.msg(`${NAME} · ${heading}`, 'PingMe 自动签到', texts.join('\n———\n') + extra);
   $.log(`${SCRIPT_VER} 结束`);
   $.done();
 }

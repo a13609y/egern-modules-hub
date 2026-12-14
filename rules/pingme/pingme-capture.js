@@ -6,7 +6,7 @@
 由 PingMe.yaml 的 http_request 调用，抓 api.pingmeapp.net/app/queryBalanceAndBonus 的请求，
 把 query 参数 + 请求头存进 pingme_accounts_v1（多账号仓库），供 pingme-sign.js / pingme-video.js 使用。
 */
-const SCRIPT_VER = 'capture-v1.0.0';
+const SCRIPT_VER = 'capture-v1.1.0';
 const NAME = 'PingMe抓包';
 const STORE_KEY = 'pingme_accounts_v1';
 
@@ -123,20 +123,29 @@ function fingerprintOf(paramsRaw) {
   return MD5(base).slice(0, 12);
 }
 
-function loadStore() {
-  const raw = $.getdata(STORE_KEY);
-  if (!raw) return { version: 1, accounts: {}, order: [] };
+function verifiedWrite(key, value) {
   try {
-    const obj = JSON.parse(raw);
-    if (!obj.accounts) obj.accounts = {};
-    if (!Array.isArray(obj.order)) obj.order = Object.keys(obj.accounts);
-    return obj;
-  } catch (e) {
-    return { version: 1, accounts: {}, order: [] };
-  }
+    return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
+  } catch (_) { return false; }
 }
 
-function saveStore(store) { $.setdata(JSON.stringify(store), STORE_KEY); }
+function checkedStore(raw) {
+  const store = JSON.parse(raw);
+  const accounts = store && store.accounts;
+  if (!accounts || typeof accounts !== 'object' || Array.isArray(accounts)) throw Error('账号仓库异常');
+  const ids = Object.keys(accounts);
+  if (store.order === undefined) store.order = ids;
+  if (!Array.isArray(store.order) || new Set(store.order).size !== ids.length ||
+      store.order.length !== ids.length || store.order.some(id => !ids.includes(id) || !accounts[id] || !accounts[id].capture)) {
+    throw Error('账号索引异常');
+  }
+  return store;
+}
+
+function loadStore() {
+  const raw = $persistentStore.read(STORE_KEY);
+  return raw == null ? { version: 1, accounts: {}, order: [] } : checkedStore(raw);
+}
 
 /* ---------------- 抓包 ---------------- */
 (function capture() {
@@ -150,12 +159,19 @@ function saveStore(store) { $.setdata(JSON.stringify(store), STORE_KEY); }
   let baseUA = '';
   Object.keys(headersMap).forEach(k => { if (k.toLowerCase() === 'user-agent') baseUA = headersMap[k]; });
 
-  const store = loadStore();
+  let store;
+  try { store = loadStore(); } catch (_) {
+    $.msg(NAME, '账号仓库无法读取', '已停止写入，请检查原数据。');
+    return $.done({});
+  }
   const fp = fingerprintOf(paramsRaw);
   const now = Date.now();
   const existed = !!store.accounts[fp];
   const uaSeed = existed ? store.accounts[fp].uaSeed : store.order.length;
-  const alias = existed ? store.accounts[fp].alias : `账号${store.order.length + 1}`;
+  const usedNames = new Set(store.order.map(id => store.accounts[id].alias));
+  let number = 1;
+  while (usedNames.has(`账号${number}`)) number++;
+  const alias = existed ? store.accounts[fp].alias : `账号${number}`;
   let email = '';
   try { email = decodeURIComponent(paramsRaw.email || ''); } catch (e) { email = paramsRaw.email || ''; }
 
@@ -170,7 +186,10 @@ function saveStore(store) { $.setdata(JSON.stringify(store), STORE_KEY); }
     updatedAt: now
   };
   if (!existed) store.order.push(fp);
-  saveStore(store);
+  if (!verifiedWrite(STORE_KEY, JSON.stringify(store))) {
+    $.msg(NAME, '保存未确认', '请检查本地存储。');
+    return $.done({});
+  }
 
   const total = store.order.length;
   $.msg(`PingMe 抓包`, existed ? '🔄 账号参数已更新' : '✅ 新账号已入库',
