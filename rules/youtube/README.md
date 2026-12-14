@@ -230,9 +230,9 @@ YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为
 - 静态校验通过 ≠ 真机可用；本模块未做整模块真机回归（无设备）。已获得的真机反馈只有 OAD 规则这一项：
   「窄匹配 + 空 MP4」起播流畅但漏广告、「纯宽匹配 + 空 404」广告干净但起播卡，最终落地用户认可的折中
   组合（宽匹配 + 仅排除 `initplayback` 起播握手 + 空 404）。其余开关/脚本仍未真机验证。
-- `youtube.single.response` 的 `match` 在生成期裁掉了 `youtubei/v1/next`（见 `sync.py` 的 `DROP_MATCH_ALTS`）。
-  副作用：`next` 响应不再进入本模块脚本，基于 `next` 响应的去广告/UI 处理（如部分推荐流清理）不再生效；
-  `player`、`browse`、`guide`、`log_event` 等其他路径照旧拦截。裁剪只改 YAML 的 `match`，上游脚本正文逐字节未改。
+- `youtube.single.response` 保留上游 `match`，包含 `youtubei/v1/next`，恢复 `next` 响应进入去广告/UI 处理脚本；
+  `player`、`browse`、`guide`、`log_event` 等其他路径保持不变。生成器对 `next` 正例及无关主机/路径反例做断言，
+  防止每日同步再次裁掉该路径；上游脚本正文未改，实际处理效果与开关仍取决于上游实现，尚未真机验证。
 
 ## 复跑与验收
 

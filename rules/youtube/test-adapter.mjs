@@ -59,6 +59,33 @@ const bytes = new Uint8Array([8, 1, 18, 3, 97, 98, 99]);
 const request = await load("youtube-request.js");
 const response = await load("youtube-response.js");
 
+// YAML 的正式响应 match 回归：next 必须命中，其他 host/path 必须排除。
+const yaml = readFileSync(join(HERE, "youtube.yaml"), "utf8");
+const matchLine = yaml.match(/name: youtube\.single\.response\n\s+match: (.+)\n/);
+assert.ok(matchLine, "缺 youtube.single.response match");
+const responseMatch = new RegExp(matchLine[1]);
+for (const url of [
+  "https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false",
+  "https://youtubei.googleapis.com/youtubei/v1/player?key=x",
+  "https://youtubei.googleapis.com/youtubei/v1/browse?key=x",
+]) assert.ok(responseMatch.test(url), `response match 未命中正例: ${url}`);
+for (const url of [
+  "https://example.com/youtubei/v1/next",
+  "https://youtubei.googleapis.com.evil.example/youtubei/v1/next",
+  "https://youtubei.googleapis.com/youtubei/v1/next/extra",
+  "https://youtubei.googleapis.com/youtubei/v1/unrelated",
+  "https://youtubei.googleapis.com/other/v1/next",
+]) assert.ok(!responseMatch.test(url), `response match 误命中反例: ${url}`);
+
+console.log("== response match：next 拦截范围");
+await t("next URL 命中正式响应 match", async () => {
+  assert.ok(responseMatch.test("https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false"));
+});
+await t("无关 host/path 不命中正式响应 match", async () => {
+  assert.ok(!responseMatch.test("https://example.com/youtubei/v1/next"));
+  assert.ok(!responseMatch.test("https://youtubei.googleapis.com/youtubei/v1/next/extra"));
+});
+
 console.log("== request 脚本：未命中任何改写分支");
 await t("player 请求（nativeDownload 关）$done({}) 不能清空 POST body", async () => {
   const ctx = makeCtx({ url: "https://youtubei.googleapis.com/youtubei/v1/player", method: "POST", reqBody: bytes });
@@ -86,7 +113,7 @@ await t("未知 route 的响应体必须原样回写", async () => {
   assert.ok(out && out.body, "响应体被清空");
   assert.deepStrictEqual(Array.from(out.body), Array.from(bytes), "字节不一致");
 });
-await t("下一跳(next)响应不在 match 内，但同类未处理路由也不许清空", async () => {
+await t("下一跳(next)响应未修改时也必须原样回写", async () => {
   const ctx = makeCtx({ url: "https://youtubei.googleapis.com/youtubei/v1/next?prettyPrint=false", resp: { body: bytes } });
   const out = await response(ctx);
   assert.ok(out && out.body && out.body.length === bytes.length, "响应体被清空");
