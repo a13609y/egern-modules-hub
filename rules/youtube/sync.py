@@ -114,14 +114,10 @@ LOCK_NAME = "SOURCE.lock"
 # 2) 超时 / 体积：Egern 默认 timeout 10s、max_size 1MB；字幕翻译最坏要 30s+，故显式设置；
 #    max_size 文档只写了「字节数」，没有 -1 的说明，改为明确的 20MiB。
 # 3) 协议大小写：Egern 文档里 protocol 取值全是小写（udp/quic…），上游写的 UDP 统一转小写。
-# 4) tlang：url_rewrites 把 tlang 从 URL 里删掉，脚本就读不到用户选的翻译语言；改为在 URL 上保留
-#    一份 tlx=<语言>（与已有的 subtype=Translate 同理，是附加参数，不在 YouTube 的签名范围内）。
-# 5) dual-subs 脚本的 4 处小补丁见 DUAL_SUBS_PATCHES：https、旧缓存淘汰、读 tlx。
+# 4) dual-subs 脚本的 8 处小补丁见 DUAL_SUBS_PATCHES：HTTPS 回退、固定简中目标、缓存上限。
 MAX_SIZE_BYTES = 20 * 1024 * 1024
 TIMEOUT_BY_KIND = {"http_request": 15, "http_response": 30}
 TIMEOUT_BY_NAME = {"youtube.single.dual-subs": 90}
-TLX_PARAM = "tlx"
-
 DUAL_SUBS_PATCHES = [
     # (说明, 旧文本, 新文本)
     ("字幕翻译改走 https",
@@ -139,9 +135,15 @@ DUAL_SUBS_PATCHES = [
     ("声明 __preferHttp（每次翻译一份）",
      'function httpGet(url) {',
      'let __preferHttp = false;\n      function httpGet(url) {'),
-    ("双语字幕目标语言固定简体中文（不读 tlx、不记上次选择）",
-     'const explicitTarget = queryParam(requestUrl, "tlang");',
-     'const explicitTarget = "zh-CN";'),
+    ("字幕翻译目标固定简体中文，不再读取 tlang 或记忆目标语言",
+     '      const explicitTarget = queryParam(requestUrl, "tlang");\n\n      let targetLang = normalizeLang(explicitTarget || storeGet("ytdual:lastTarget") || "zh-CN", "zh-CN");',
+     '      const targetLang = "zh-CN";'),
+    ("移除固定目标语言下无效的同语言回退和持久化",
+     '      if (!explicitTarget && sameBaseLang(sourceLang, targetLang)) targetLang = "zh-CN";\n\n      if (explicitTarget) storeSet("ytdual:lastTarget", targetLang);',
+     ''),
+    ("移除不再使用的语言比较函数",
+     '    function sameBaseLang(a, b) {\n\n      a = String(a || "").toLowerCase().split(/[-_]/)[0];\n\n      b = String(b || "").toLowerCase().split(/[-_]/)[0];\n\n      return !!a && a !== "auto" && a === b;\n\n    }\n\n',
+     ''),
     ("字幕缓存加索引并限量（最多 40 份，超出淘汰最旧）",
      'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }',
      'function storeSet(k, v) { try { $persistentStore.write(String(v), k); } catch (_) {} }\n'
@@ -225,8 +227,8 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
   const __res = __isResp
     ? { status: ctx.response.status, headers: __plain(ctx.response.headers), body: await __u8(ctx.response) }
     : undefined;
-  // 上面已经把 body 流读走（Egern：body 只能消费一次，读完即空），
-  // 上游「不做修改」的分支必须把原字节还回去，否则等于把请求/响应体清空。
+  // 上面已经把 body 流读走（Egern：body 只能消费一次）；
+  // 上游省略 body 的未修改或 headers/status-only 分支必须把原字节还回去。
   const __origReqBody = __req.body;
   const __origResBody = __res ? __res.body : undefined;
   const __store = {
@@ -275,9 +277,9 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
     return target;
   };
   const __passBody = function () {
-    // 未做修改也要把已经读走的 body 还回去（见上面 __origReqBody/__origResBody 的说明）
-    if (__isResp) return (__origResBody && __origResBody.length) ? { body: __origResBody } : undefined;
-    return (__origReqBody && __origReqBody.length) ? { body: __origReqBody } : undefined;
+    // 未做修改时也要把已经读走的 body 还回去。
+    if (__isResp) return (__origResBody !== undefined) ? { body: __origResBody } : undefined;
+    return (__origReqBody !== undefined) ? { body: __origReqBody } : undefined;
   };
   const __convert = function (r) {
     if (!r || typeof r !== "object") return __passBody();
@@ -293,6 +295,10 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
       out.headers = __applyHeaders(__isResp ? ctx.response.headers : ctx.request.headers,
         __isResp ? __res.headers : __req.headers, r.headers);
       has = true;
+    }
+    if (has && out.body === undefined) {
+      const originalBody = __isResp ? __origResBody : __origReqBody;
+      if (originalBody !== undefined) out.body = originalBody;
     }
     return has ? out : __passBody();
   };
@@ -448,37 +454,7 @@ def convert_rewrites(entries: list) -> list:
             raise SystemExit(f"[FAIL] rewrites[{i}] 未知动作: {succinct(a)}")
     if oad != 1:
         raise SystemExit(f"[FAIL] OAD googlevideo rewrite 条数为 {oad}，期望恰好 1（上游结构变化，需人工复核）")
-    return keep_tlang(out)
-
-
-def _group_no(pattern: str, token: str) -> int:
-    """token 之前（含 token 自己的括号）出现的捕获组个数 = 该括号对应的 $N。"""
-    pos = pattern.index(token)
-    n, i = 0, 0
-    while i <= pos + len(token) - 1:
-        c = pattern[i]
-        if c == "\\":
-            i += 2
-            continue
-        if c == "(" and not pattern.startswith("(?", i):
-            n += 1
-        i += 1
-    return n
-
-
-def keep_tlang(entries: list) -> list:
-    """timedtext 的 tlang 被重写删掉后脚本读不到目标语言：在 location 里额外保留 &tlx=$N。"""
-    patched = 0
-    for e in entries:
-        loc = e["location"]
-        if "subtype=Translate" in loc and "timedtext" in e["match"] and "tlang=(" in e["match"]:
-            n = _group_no(e["match"], "tlang=(")
-            assert loc.count("subtype=Translate") == 1, loc
-            e["location"] = loc.replace("subtype=Translate", f"subtype=Translate&{TLX_PARAM}=${n}")
-            patched += 1
-    if patched < 1:
-        raise SystemExit("[FAIL] 没有找到 timedtext 的 tlang 重写，无法保留目标语言（上游结构变化，需人工复核）")
-    return entries
+    return out
 
 
 def succinct(a: object) -> str:
@@ -486,11 +462,16 @@ def succinct(a: object) -> str:
 
 
 def _assert_match(name: str, match: str) -> None:
-    """响应拦截保持上游范围：next/player/browse 命中，无关主机/路径不命中。"""
+    """响应规则的全部 API 路由都要命中，且主机/路径边界必须收紧。"""
     rx = re.compile(match)
     api = "https://youtubei.googleapis.com/youtubei/v1/"
-    for path in ("next", "next?prettyPrint=false", "player?key=x", "browse?key=x"):
-        assert rx.match(api + path), f"{name} 未匹配 /{path}"
+    paths = ("navigation/resolve_url", "browse", "next", "player", "search",
+             "reel/reel_watch_sequence", "guide", "account/get_setting", "get_watch",
+             "log_event", "config")
+    for path in paths:
+        for suffix in ("", "?key=x"):
+            url = api + path + suffix
+            assert rx.match(url), f"{name} 未匹配 /{path}{suffix}"
     for url in ("https://example.com/youtubei/v1/next",
                 "https://youtubei.googleapis.com.evil.example/youtubei/v1/next",
                 api + "next_extra", api + "next/extra", api + "unrelated",
@@ -644,7 +625,7 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
             "#   其余 respond 200 规则不变；三种做法的取舍见 README 的 OAD 章节。\n"
             "# Egern 适配改动（见 sync.py 的 MAX_SIZE_BYTES/TIMEOUT_*/DUAL_SUBS_PATCHES/ADAPTER_*）：\n"
             "#   脚本加 Surge→Egern 适配层、显式 timeout 与 20MiB max_size、protocol 小写、\n"
-            "#   timedtext 重写保留 tlx=<目标语言>、dual-subs 走 https 并限量缓存。\n"
+            "#   dual-subs https 回退与限量字幕缓存。\n"
             .format(m=shas["IBL3ND/module"], m8=shas["IBL3ND/module"][:8],
                     j=shas["IBL3ND/js"], j8=shas["IBL3ND/js"][:8],
                     lock=LOCK_NAME, n=n_rw)
@@ -717,22 +698,9 @@ def _assert_egern_fixes(d: dict) -> None:
         return acc
     ps = protos(d["rules"], [])
     assert ps and all(p == p.lower() for p in ps), f"protocol 必须小写: {ps}"
-    tl = [r for r in d["url_rewrites"] if "timedtext" in r["match"] and "tlang=(" in r["match"]]
-    assert tl and all(f"&{TLX_PARAM}=$" in r["location"] for r in tl), "timedtext 重写未保留 tlx"
-    for r in tl:  # 用真实样例走一遍：重写后不能再含 tlang=，且 tlx 值要等于原 tlang
-        rx = re.compile(r["match"].replace(r"\/", "/"))
-        samples = ["https://www.youtube.com/api/timedtext?v=abc&lang=en&tlang=fr&fmt=json3",
-                   "https://www.youtube.com/api/timedtext?v=abc&lang=en&tlang=zh-Hans",
-                   "https://m.youtube.com/api/timedtext?tlang=ja&v=abc",
-                   "https://www.youtube.com/api/timedtext?tlang=ja"]
-        for u in samples:
-            m = rx.match(u)
-            if not m:
-                continue
-            loc = re.sub(r"\$(\d)", lambda k: m.group(int(k.group(1))) or "", r["location"])
-            assert "tlang=" not in loc, f"重写后仍含 tlang: {loc}"
-            want = re.search(r"tlang=([^&#]+)", u).group(1)
-            assert f"&{TLX_PARAM}={want}" in loc, f"tlx 与 tlang 不一致: {u} -> {loc}"
+    timedtext = [r for r in d["url_rewrites"] if "timedtext" in r["match"]]
+    assert len(timedtext) == 4, f"timedtext 重写数量异常: {len(timedtext)}"
+    assert all("tlx=" not in r["location"] and "subtype=Translate" in r["location"] for r in timedtext), "timedtext 重写应仅保留 Translate 参数，不附加 tlx"
 
 
 def verify(text: str, bundles: dict, out: dict, js: dict, n_rw: int) -> None:

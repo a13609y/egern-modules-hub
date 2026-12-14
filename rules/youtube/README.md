@@ -55,7 +55,7 @@ Egern → 工具 → 模块 → `+` → 粘贴上面的地址。模块需要 MIT
 
 - 上游 IBL3ND 的 `compat_arguments` / `compat_arguments_schema` / `env._compat.$argument`
   已全部去掉，改成上面的原生 `env_schema`；脚本内由生成的前缀把 `ctx.env` 组装成上游读取的
-  `$argument` JSON。上游 JavaScript 正文包在适配层闭包内，除 `dual-subs` 的 6 处补丁外逐字节保留
+  `$argument` JSON。上游 JavaScript 正文包在适配层闭包内，除 `dual-subs` 的 8 处补丁外逐字节保留
   （逐文件 sha256 见 `SOURCE.lock`）。
 - 上游的 `屏蔽选段按钮`（`屏蔽选段按钮: 'true'`）是**死开关**：它没有传给任何脚本，
   `youtube-request.js` / `youtube-response.js` 里也搜不到 `blockSelection`/选段相关读取
@@ -93,10 +93,7 @@ Egern 只提供 `ctx`。`sync.py` 在生成物里插入一段适配层（`ADAPTE
 | `$httpClient.get/post/…` | `ctx.http.*`，`timeout` 由秒换算成**毫秒** | 文档：`options.timeout` 单位毫秒 |
 
 **关键处理：body 已读走就必须还回去。** 适配层在入口先把 body 读成 `Uint8Array`，而 Egern 的 body
-只能消费一次；上游有很多「不修改」分支走 `$done({})`（例如 `nativeDownload` 关闭时的
-`/youtubei/v1/player`、以及响应脚本里所有未命中 route / 解析失败的分支）。若这些分支返回空，
-客户端会收到**空请求体 / 空响应体**。因此 `__passBody()` 在「未做修改」时把原始字节原样回写，
-`test-adapter.mjs` 覆盖了这几种分支（已接入 `scripts/check_all.sh`）。
+**响应体回写兜底**：Egern 的 body 流只能消费一次。适配层读取原始字节后，若上游未修改 body（包括 `$done({})`、仅修改 headers 或仅修改 status），就显式回写原字节，避免遗漏返回字段时丢失正文。测试覆盖 `log_event` 请求的 headers-only 分支，以及原样响应和二进制改写响应。
 
 YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为准）：
 
@@ -105,15 +102,9 @@ YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为
   未定义负值；上游的 `-1` 不再沿用。
 - `protocol`：`UDP` → `udp`（文档取值只有 `tcp/udp/http/https/quic/stun`，全小写）。
 
-`url_rewrites` 的 4 条 timedtext 重写在 `subtype=Translate` 后追加 `&tlx=<原 tlang>`：上游设计是
-**删掉 `tlang` 让 YouTube 回原始字幕、由脚本自己翻译**。脚本侧的目标语言已固定为简体中文
-（`explicitTarget = "zh-CN"`，不读 `tlx`、不读上次选择），所以 `tlx` 只是留在 URL 上的兼容参数，
-改回「跟随播放器选择」只需把 `sync.py` 里 `DUAL_SUBS_PATCHES` 的那一条换成读 `tlang || tlx`。
-源字幕本身是中文（`lang=zh*`）时脚本直接放行，不会出现两行中文。
+`url_rewrites` 的 4 条 timedtext 规则保留 `subtype=Translate`，并从 URL 中移除 `tlang`。双语字幕脚本的目标语言固定为简体中文（`zh-CN`），不再按播放器传入语言或历史目标语言分支，因此重写无需额外添加 `tlx`。
 
-**尚未真机验证（如实标注）**：`tlx` 是否会被 YouTube 拒绝；`dual-subs` 在 `http_response` 里发
-`https://translate.googleapis.com` 请求是否被允许；Egern 的 `Headers` 枚举能力（适配层已按
-`get/getAll/has` 回探常见头名兜底）。`(?!…)` 负向先行断言在现有 OAD 规则里已在使用，属于既有行为。
+**尚未真机验证（如实标注）**：`dual-subs` 在 `http_response` 中发起的 `https://translate.googleapis.com` 请求是否始终可用；Egern 的 `Headers` 枚举能力（适配层已按 `get/getAll/has` 回探常见头名兜底）。
 
 ### OAD 规则：唯一一处生成期特例（宽匹配 + 排除 initplayback 起播握手 + 空 404）
 

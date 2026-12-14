@@ -75,8 +75,8 @@ export default async function (ctx) {
   const __res = __isResp
     ? { status: ctx.response.status, headers: __plain(ctx.response.headers), body: await __u8(ctx.response) }
     : undefined;
-  // 上面已经把 body 流读走（Egern：body 只能消费一次，读完即空），
-  // 上游「不做修改」的分支必须把原字节还回去，否则等于把请求/响应体清空。
+  // 上面已经把 body 流读走（Egern：body 只能消费一次）；
+  // 上游省略 body 的未修改或 headers/status-only 分支必须把原字节还回去。
   const __origReqBody = __req.body;
   const __origResBody = __res ? __res.body : undefined;
   const __store = {
@@ -125,9 +125,9 @@ export default async function (ctx) {
     return target;
   };
   const __passBody = function () {
-    // 未做修改也要把已经读走的 body 还回去（见上面 __origReqBody/__origResBody 的说明）
-    if (__isResp) return (__origResBody && __origResBody.length) ? { body: __origResBody } : undefined;
-    return (__origReqBody && __origReqBody.length) ? { body: __origReqBody } : undefined;
+    // 未做修改时也要把已经读走的 body 还回去。
+    if (__isResp) return (__origResBody !== undefined) ? { body: __origResBody } : undefined;
+    return (__origReqBody !== undefined) ? { body: __origReqBody } : undefined;
   };
   const __convert = function (r) {
     if (!r || typeof r !== "object") return __passBody();
@@ -143,6 +143,10 @@ export default async function (ctx) {
       out.headers = __applyHeaders(__isResp ? ctx.response.headers : ctx.request.headers,
         __isResp ? __res.headers : __req.headers, r.headers);
       has = true;
+    }
+    if (has && out.body === undefined) {
+      const originalBody = __isResp ? __origResBody : __origReqBody;
+      if (originalBody !== undefined) out.body = originalBody;
     }
     return has ? out : __passBody();
   };
@@ -238,9 +242,7 @@ export default async function (ctx) {
 
       const requestUrl = $.request.url || "";
 
-      const explicitTarget = "zh-CN";
-
-      let targetLang = normalizeLang(explicitTarget || storeGet("ytdual:lastTarget") || "zh-CN", "zh-CN");
+      const targetLang = "zh-CN";
 
       const sourceLang = normalizeLang(queryParam(requestUrl, "lang"), "auto");
 
@@ -255,9 +257,7 @@ export default async function (ctx) {
 
       }
 
-      if (!explicitTarget && sameBaseLang(sourceLang, targetLang)) targetLang = "zh-CN";
 
-      if (explicitTarget) storeSet("ytdual:lastTarget", targetLang);
 
 
       let body = $.response.body;
@@ -401,16 +401,6 @@ export default async function (ctx) {
       if (lower === "zh-hant" || lower === "zh-tw" || lower === "zh-hk") return "zh-TW";
 
       return value;
-
-    }
-
-    function sameBaseLang(a, b) {
-
-      a = String(a || "").toLowerCase().split(/[-_]/)[0];
-
-      b = String(b || "").toLowerCase().split(/[-_]/)[0];
-
-      return !!a && a !== "auto" && a === b;
 
     }
 

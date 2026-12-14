@@ -47,20 +47,20 @@
   },
   "outputs": {
     "youtube-dual-subs.js": {
-      "sha256": "e8af566f6e4ce999dbb80aee92a1c1e61eec437938bdecf81de3a92c6b38f169",
-      "bytes": 23356
+      "sha256": "8417e746bbf0e309fc9a0b4ecc1de6d5ade79cebf21bad734f04d4b06422f0fb",
+      "bytes": 22964
     },
     "youtube-request.js": {
-      "sha256": "a57abfe5e3eda9a1e4b72d246ac78279fbf7558c9a8c8eed7f65adc384695261",
-      "bytes": 20802
+      "sha256": "09bda5c625da44e37b6a97eb402bb137120b8c9bbbef48b22bb1aa3b8c2f5051",
+      "bytes": 20886
     },
     "youtube-response.js": {
-      "sha256": "615592bc5a173ab06450ea28fb88f146edd66508a14d00e0813c9496c2b5d934",
-      "bytes": 138224
+      "sha256": "8cfa8b1e62526e2338ec670692f9a871604b7568ceb3ff908b1a11a5f3d78f06",
+      "bytes": 138308
     },
     "youtube.yaml": {
-      "sha256": "de3690b0f412b4eef18bab5b12249ddbe6f4ffd349fdf7e7199422be29b47d99",
-      "bytes": 10494
+      "sha256": "a8570026978c16af2369d6a5a514d197efea995e7b3f94ce65333f05e34f28e4",
+      "bytes": 10430
     }
   }
 }
