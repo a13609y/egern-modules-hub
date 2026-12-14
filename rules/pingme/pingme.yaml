@@ -5,7 +5,7 @@ icon: https://raw.githubusercontent.com/axhani/icon/refs/heads/main/pingme&wetal
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pingme
 
 compat_arguments:
-  CAPTURE_DISABLED: false
+  CAPTURE_DISABLED: true
   SIGN_DISABLED: false
   VIDEO_DISABLED: false
   CRON_SIGN: "30 * * * *"
@@ -20,7 +20,7 @@ compat_arguments_schema:
     options:
       - true
       - false
-    default_value: false
+    default_value: true
 
   SIGN_DISABLED:
     name: "关闭自动签到"

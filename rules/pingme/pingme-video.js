@@ -221,10 +221,14 @@ function checkedStore(raw) {
   return store;
 }
 
-const runtimeEnv = (typeof ctx !== 'undefined' && ctx.env) ||
-  (typeof $env !== 'undefined' && $env) ||
-  (typeof $environment !== 'undefined' && $environment) || {};
-const budgetSeconds = Number(runtimeEnv.PM_TIMEOUT) || 300;
+const timeoutSources = [
+  typeof ctx !== 'undefined' && ctx && ctx.env,
+  typeof $env !== 'undefined' && $env,
+  typeof $environment !== 'undefined' && $environment
+];
+const timeoutSource = timeoutSources.find(source => source && source.PM_TIMEOUT != null && String(source.PM_TIMEOUT).trim());
+const configuredSeconds = timeoutSource ? Number(timeoutSource.PM_TIMEOUT) : 300;
+const budgetSeconds = Number.isFinite(configuredSeconds) && configuredSeconds > 0 ? configuredSeconds : 0;
 const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
 function loadAccounts() {
   const out = { list: [] };
@@ -364,7 +368,7 @@ async function main() {
     const date = new Date(Date.now());
     const today = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
     if ($.getdata(key) !== today) {
-      $.msg(`⚠️ ${NAME}`, '暂无账号', '请检查账号设置。');
+      $.msg(`⚠️ ${NAME}`, '暂无账号', '若还没抓到账号：在模块设置里把「禁用账号抓取」关闭，再打开一次 PingMe App 的余额页面即可入库。');
       if (!verifiedWrite(key, today)) $.log('空账号通知日期未保存');
     }
     return $.done();
@@ -379,7 +383,7 @@ async function main() {
   const dead = [];
   for (let i = 0; i < list.length; i++) {
     if (Date.now() + 40000 >= stopAt) {
-      texts.push(`⏳ 时间不足，剩余 ${list.length - i} 个账号未开始。`);
+      texts.push(`⏳ 时间不足，剩余 ${list.length - i} 个账号未开始：${list.slice(i).map(item => item.alias).join('、')}。`);
       break;
     }
     const acc = list[i];
