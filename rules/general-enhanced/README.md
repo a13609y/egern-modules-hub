@@ -72,7 +72,7 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 
 如果还有**非 80/8080 端口**的本地服务打不开（例如只走 HTTPS 443 的路由器面板），才考虑加 `ssid` / `bssid` 例外：只在自己家的 Wi-Fi 下放行私有地址。
 
-旧版规则曾在实机上生效（分析页能看到 `192.168.x:80` 走 `DIRECT`、`:443` 走 `REJECT-NO-DROP`），新版增加 TCP 条件，需在设备分析页复核。
+已在真机复核：HTTP 80 命中 `protocol: tcp` → `DIRECT`（分析页可见该连接协议列为 TCP、策略 `DIRECT` 且命中 `AND (IP-CIDR …)+(DEST-PORT 80,8080)` 规则；`:443` 仍走 `REJECT-NO-DROP`）。
 
 ### 2. real_ip_domains（走隧道，但用真实 IP）
 
