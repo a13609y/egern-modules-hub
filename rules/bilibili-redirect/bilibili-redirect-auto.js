@@ -1,28 +1,60 @@
 const mirrors = ['ali', 'cos', 'hw'].map(name => `upos-sz-mirror${name}.bilivideo.com`);
 const bytes = 65536;
 
+function log(message) {
+  try {
+    console.log(`[Bili.Auto] ${message}`);
+  } catch {}
+}
+
 async function probe(ctx, host, path) {
+  const started = Date.now();
   const headers = { Range: `bytes=0-${bytes - 1}`, 'Accept-Encoding': 'identity' };
   for (const key of ['User-Agent', 'Referer']) {
     const value = ctx.request.headers.get(key);
     if (value) headers[key] = value;
   }
-  const response = await ctx.http.get(`https://${host}${path}`, {
-    headers, timeout: 1100, redirect: 'manual', credentials: 'omit'
-  });
-  const range = response.headers.get('Content-Range') || '';
-  if (response.status !== 206 || !/^bytes 0-65535\/\d+$/i.test(range) ||
-      /text|json|html/i.test(response.headers.get('Content-Type') || '')) throw Error('range');
-  if ((await response.arrayBuffer()).byteLength !== bytes) throw Error('size');
-  return host;
+  try {
+    const response = await ctx.http.get(`https://${host}${path}`, {
+      headers, timeout: 1100, redirect: 'manual', credentials: 'omit'
+    });
+    const range = response.headers.get('Content-Range') || '';
+    if (response.status !== 206 || !/^bytes 0-65535\/\d+$/i.test(range) ||
+        /text|json|html/i.test(response.headers.get('Content-Type') || '')) {
+      log(`probe host=${host} result=reject status=${response.status} ms=${Date.now() - started}`);
+      throw Error('range');
+    }
+    if ((await response.arrayBuffer()).byteLength !== bytes) {
+      log(`probe host=${host} result=reject size ms=${Date.now() - started}`);
+      throw Error('size');
+    }
+    log(`probe host=${host} result=ok ms=${Date.now() - started}`);
+    return host;
+  } catch (error) {
+    if (error.message !== 'range' && error.message !== 'size') {
+      log(`probe host=${host} result=error ms=${Date.now() - started}`);
+    }
+    throw error;
+  }
 }
 
 export default async function(ctx) {
   try {
     const request = ctx.request;
-    if (request.method !== 'GET' || request.headers.has('Authorization') || request.headers.has('Cookie')) return;
+    if (request.method !== 'GET') {
+      log(`skip method=${request.method}`);
+      return;
+    }
+    if (request.headers.has('Authorization') || request.headers.has('Cookie')) {
+      log('skip sensitive-headers');
+      return;
+    }
     const parts = /^https?:\/\/((?:upos-sz-mirror[\w-]+|cn-hk-eq-[\d-]+)\.bilivideo\.com|upos-(?:sz|hz|bstar1)-mirrorakam\.akamaized\.net)(?::(?:80|443|4483))?(\/upgcxcode\/[^?#]+\.m4s(?:\?[^#]*)?)$/i.exec(request.url);
-    if (!parts || request.headers.get('Range') === 'bytes=0-65535' && request.headers.get('Accept-Encoding') === 'identity') return;
+    if (!parts) return;
+    if (request.headers.get('Range') === 'bytes=0-65535' && request.headers.get('Accept-Encoding') === 'identity') {
+      log('skip probe-request');
+      return;
+    }
     const [, source, path] = parts;
     const device = ctx.device || {};
     const network = [device.ipv4?.interface, device.ipv6?.interface, device.wifi?.ssid, device.cellular?.radio].join('|');
@@ -40,7 +72,13 @@ export default async function(ctx) {
     let host;
     if (cached?.network === hash && cached.until > now && cached.until <= now + 120000) {
       host = cached.host;
+      if (!cached.reported) {
+        log(`cache source=${source} selected=${host || 'original'}`);
+        cached.reported = true;
+        ctx.storage.set(key, JSON.stringify(cached));
+      }
     } else {
+      log(`cache source=${source} result=miss`);
       ctx.storage.set(key, JSON.stringify({ network: hash, until: now + 2000 }));
       const pool = [...new Set([source, ...mirrors])];
       try {
@@ -50,11 +88,24 @@ export default async function(ctx) {
       }
       ctx.storage.set(key, JSON.stringify({ network: hash, host, until: Date.now() + (host ? 120000 : 15000) }));
     }
-    if (!host || host === source || !mirrors.includes(host)) return;
+    if (!host) {
+      log(`selected source=${source} target=original action=direct reason=no-valid-probe`);
+      return;
+    }
+    if (host === source) {
+      log(`selected source=${source} target=original action=direct reason=fastest`);
+      return;
+    }
+    if (!mirrors.includes(host)) {
+      log(`selected source=${source} action=direct reason=unsupported-target`);
+      return;
+    }
     const headers = request.headers;
     if (headers.has('Host')) headers.set('Host', host);
+    log(`selected source=${source} target=${host} action=rewrite`);
     return { url: `https://${host}${path}`, headers };
   } catch {
+    log('handler result=error');
     return;
   }
 }

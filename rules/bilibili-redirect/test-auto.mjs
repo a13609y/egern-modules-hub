@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import select from './bilibili-redirect-auto.js';
+const logs = [];
+const originalLog = console.log;
+console.log = (...args) => logs.push(args.join(' '));
 const url = 'https://upos-sz-mirrorali.bilivideo.com/upgcxcode/01/a.m4s?test=%2F';
 const cache = new Map();
 let calls = 0, failure = false;
@@ -30,4 +33,8 @@ assert.equal(calls, 6);
 ctx.request.url = 'https://example.org/upgcxcode/a.m4s';
 await select(ctx);
 assert.equal(calls, 6);
-console.log('OK: race, 403, Range, cache, network, failure, media isolation, scope');
+assert.ok(logs.some(line => line.includes('action=rewrite')));
+assert.ok(logs.some(line => line.includes('action=direct reason=no-valid-probe')));
+assert.ok(logs.some(line => line.includes('probe host=upos-sz-mirrorcos.bilivideo.com result=ok')));
+console.log = originalLog;
+console.log('OK: race, 403, Range, cache, network, failure, media isolation, scope, diagnostics');

@@ -1,6 +1,6 @@
 ## 自动选线版（独立实验版）
 
-只启用 `bilibili-redirect-auto.yaml`，安装并信任 Egern 证书，打开 HTTPS 解密。指定 bilivideo.com 和 Akamai 镜像的 upgcxcode m4s 请求会向原域和阿里、腾讯、华为镜像发送带查询串的地址，各试读 64 KiB，首个有效结果缓存两分钟。首次会增加等待与流量；不处理 MCDN、IP 型 PCDN。回退时关闭本版再启用手选版。
+只启用 `bilibili-redirect-auto.yaml`，安装并信任 Egern 证书，打开 HTTPS 解密。指定 bilivideo.com 和 Akamai 镜像的 upgcxcode m4s 请求会向原域和阿里、腾讯、华为镜像发送带查询串的地址，各试读 64 KiB，首个有效结果缓存两分钟。首次会增加等待与流量；不处理 MCDN、IP 型 PCDN。脚本运行日志带 `[Bili.Auto]` 前缀，会记录匹配主机、候选测速耗时和最终 `action=rewrite` / `action=direct`，不记录媒体 URL 或查询参数。回退时关闭本版再启用手选版。
 
 # BiliBili Redirect（Egern，开关版）
 
