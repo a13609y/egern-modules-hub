@@ -1,5 +1,5 @@
 name: 全国实时油价
-description: 油价 v4.9.1 极简 · 北京时间 · 现价缓存最多24小时，失败后建议15分钟刷新；蓝点为独立报价，核价一致后自动撤下。
+description: 油价 v4.9.2 · 北京时间，默认每 6 小时刷新，蓝点表示独立报价。
 author: Egern 群友 @iBL3ND
 homepage: https://github.com/a13609y/egern-modules-hub
 icon: fuelpump.fill
@@ -7,33 +7,22 @@ icon: fuelpump.fill
 # ── 模块参数默认值（用户可在「模块设置」里覆盖）────────────────
 compat_arguments:
   region: hainan/haikou
-  SHOW_TREND: "true"
-  REFRESH_HOURS: 6
   FUEL: "95"
   FULL_LITERS: "50"
   FORECAST: "true"
-  OIL_API_KEY: ""
 
 compat_arguments_desc: |
-  地区写省份/城市，拼音（fujian、hainan/haikou）或中文（福建、海口、广东深圳）都行。走势图只画最多 10 个点（含独立报价）。
-  FUEL 决定走势折线与「加满」金额用哪个油品（小号固定显示 92/95/98/柴油四格）；FULL_LITERS 决定按多少升算加满。
+  设置地区、常用油品、加满升数和涨跌预测。
 
 # ── 模块设置页自动生成的 UI 控件 ────────────────────────────
 env_schema:
   region:
     name: 地区
-    description: 省份/城市，拼音或中文均可。例如 hainan/haikou、guangdong/shenzhen、福建、海口、广东深圳。城市页不存在时自动退回省级页。
+    description: 如海口、广东深圳或 hainan/haikou。
     default_value: hainan/haikou
-  SHOW_TREND:
-    name: 显示走势与调价信息（默认打开）
-    description: 默认打开（未在模块设置里改过也是打开的）。打开后中/大号显示官方核价折线面积图与调价信息（最近 10 轮真实节点，缺口断线；优先下轮：有真实下轮幅度才显示「预测」，只有窗口日期时主信息为最近调价、下轮仅注日期标预计）；历史来自 BesFuel 已核实的发改委公告节点（元/升），未收录的价区/油号不画曲线
-    options:
-      - "true"
-      - "false"
-    default_value: "true"
   FUEL:
-    name: 重点油品
-    description: 走势折线、「加满」金额使用的油品（小号固定显示四油品）
+    name: 常用油品
+    description: 用于高亮、走势和加满金额。
     options:
       - "92"
       - "95"
@@ -45,36 +34,25 @@ env_schema:
     description: 大号「加满」金额按多少升计算，默认 50
     default_value: "50"
   FORECAST:
-    name: 涨跌预测（默认打开）
-    description: 打开后按官方文档接口取「涨跌预测 / 下轮调价时间」，幅度统一显示四油品元/升区间（接口只给统一吨价时，汽油按 0.725 kg/L、柴油按 0.835 kg/L 分别换算成两头区间，如 ↓0.28-0.33，大号带「约」与元/升；有分油号数据则逐油品换算；同值不强做区间；换算不可靠则「暂无预测」），北京时间每省每天最多请求 1 次（失败也算，不即时重试，429 全省份当天封停）；缺有效数据时显示「暂无预测」，绝不拿历史或推算冒充
+    name: 涨跌预测
+    description: 默认匿名请求，每省每天最多一次。
     options:
       - "true"
       - "false"
     default_value: "true"
-  OIL_API_KEY:
-    name: API Key（可留空）
-    description: 极数本源 API Key，只保存在本机 Egern 参数里，默认留空即匿名（文档：每天 5 次）。本模块不会把 Key 写入仓库、日志或任何缓存
-    default_value: ""
-  REFRESH_HOURS:
-    name: 刷新间隔（小时）
-    description: 小组件刷新提示间隔，实际刷新由系统调度，不保证精确（1~24）
-    default_value: "6"
 
 dns: {}
 
 scriptings:
   - generic:
       name: oil-price
-      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/5b7b7ed400f89156a5d998b49e5ebdaa9d7ccb1c/widgets/oil-price/oil-price.js
+      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/baf45ef8c8c585033a1e1c1c3dba2676725bc72d/widgets/oil-price/oil-price.js
       timeout: 20
       env:
         region: "{{{region}}}"
-        SHOW_TREND: "{{{SHOW_TREND}}}"
-        REFRESH_HOURS: "{{{REFRESH_HOURS}}}"
         FUEL: "{{{FUEL}}}"
         FULL_LITERS: "{{{FULL_LITERS}}}"
         FORECAST: "{{{FORECAST}}}"
-        OIL_API_KEY: "{{{OIL_API_KEY}}}"
 
 widgets:
   - name: 实时油价
