@@ -1,5 +1,5 @@
 name: 全国实时油价
-description: 油价 v4.8.1 · 北京时间 · 现价缓存最多24小时，失败后建议15分钟刷新；蓝点为独立报价，核价一致后自动撤下。
+description: 油价 v4.9.1 极简 · 北京时间 · 现价缓存最多24小时，失败后建议15分钟刷新；蓝点为独立报价，核价一致后自动撤下。
 author: Egern 群友 @iBL3ND
 homepage: https://github.com/a13609y/egern-modules-hub
 icon: fuelpump.fill
@@ -65,7 +65,7 @@ dns: {}
 scriptings:
   - generic:
       name: oil-price
-      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/e72c1f6675bdc12c92ebe08847319e9536c55606/widgets/oil-price/oil-price.js
+      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/5b7b7ed400f89156a5d998b49e5ebdaa9d7ccb1c/widgets/oil-price/oil-price.js
       timeout: 20
       env:
         region: "{{{region}}}"
