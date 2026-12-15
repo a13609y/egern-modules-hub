@@ -1,5 +1,5 @@
 /**
- * 全国实时油价 v4.9.2
+ * 全国实时油价 v4.9.3
  *
  * 现价源：http://m.qiyoujiage.com/（省份 / 城市页面）
  * 历史源：BesFuel（https://github.com/BensonLaur/BesFuel）已核实的发改委调价历史（元/升，真实节点）
@@ -375,12 +375,26 @@ export default async function (ctx) {
     }
   } catch (_) {}
 
+  // ── 失败冷却（v4.9.3）：上一次取数失败后 30 分钟内被 iOS 被动重跑，
+  //    直接用缓存渲染、不再联网；否则上游慢/抖动时每被系统戳一次都要白等 2×6s。
+  const FAIL_KEY  = `oilprice_fail_v1_${regionInvalid ? "__invalid__" : regionParam}`;
+  const FAIL_COOL = 1800000;
+  let failAt = 0;
+  try {
+    const f = ctx.storage.getJSON(FAIL_KEY);
+    if (f && Number.isFinite(f.at)) failAt = f.at;
+  } catch (_) {}
+  const cooling = hasCache && failAt > 0 && start >= failAt && start - failAt < FAIL_COOL;
+
   let fetchError = false;
   let errorMsg = "";
 
   if (regionInvalid) {
     fetchError = true;
     errorMsg = "地区参数无效";
+  } else if (cooling) {
+    fetchError = true;
+    errorMsg = "冷却中";
   } else try {
     let html = '', selected = null;
     for (const cand of regionCandidates) {
@@ -391,7 +405,7 @@ export default async function (ctx) {
             headers: { referer: 'http://m.qiyoujiage.com/', 'user-agent': 'Mozilla/5.0' }, timeout
           });
           return response.status === 200 ? await response.text() : '';
-        }, isAccessory ? 2850 : 4000);
+        }, isAccessory ? 2850 : 6000);
         const values = { p92:null, p95:null, p98:null, diesel:null };
         const pattern = /<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi;
         let match;
@@ -469,14 +483,30 @@ export default async function (ctx) {
       try { ctx.storage.setJSON(CACHE_KEY, { prices, regionName, adj, hist, fetchedAt }); } catch (_) {}
     } else fetchError = true;
   } catch (_) { fetchError = true; }
-  const refreshTime = new Date(Date.now() + (fetchError && !regionInvalid ? 900000 : refreshHours * 3600000)).toISOString();
+
+  // 失败记录：成功即清零；失败只写第一次失败的时刻（冷却从此刻算，被动重跑不延长）
+  if (!regionInvalid && !cooling) {
+    try {
+      if (fetchError) { if (!failAt) ctx.storage.setJSON(FAIL_KEY, { at: start }); }
+      else if (failAt) ctx.storage.setJSON(FAIL_KEY, { at: 0 });
+    } catch (_) {}
+  }
+  // 下次刷新：成功按 refreshHours（默认 6h）；失败时——有缓存给 1h，完全没数据才给 15min（首装快速恢复）
+  const failBackoff = hasCache ? 3600000 : 900000;
+  const refreshTime = new Date(Date.now() + (fetchError && !regionInvalid ? failBackoff : refreshHours * 3600000)).toISOString();
   const stamp = beijing(fetchedAt);
   const clock = `${PAD2(stamp.getUTCHours())}:${PAD2(stamp.getUTCMinutes())}`;
   let timeStr = !fetchedAt ? '未更新' : !fetchError ? clock : '缓存 ' + (YMD(stamp) === YMD(now) ? clock : MDs(stamp));
 
   // 官方核价历史（BesFuel 快照，独立于现价源：现价失败也照常尝试，历史失败也不影响现价）
   let bf = null, bfStale = false, bfErr = "", bfReason = "";
-  if (!isAccessory && !regionInvalid && ((SHOW_TREND && !isSmall) || (fetchError && !hasCache))) {
+  if (cooling) {
+    // 冷却期：历史只读缓存（6h 内的缓存本来就不会再请求，这里只补「缓存已过期但仍可用」的情况）
+    try {
+      const cachedBf = ctx.storage.getJSON(BF_CACHE);
+      if (cachedBf && cachedBf.grades && cachedBf.grades[BF_GRADE[FUEL_KEY]]) { bf = cachedBf; bfStale = true; }
+    } catch (_) {}
+  } else if (!isAccessory && !regionInvalid && ((SHOW_TREND && !isSmall) || (fetchError && !hasCache))) {
     if (!bfKey) bfReason = "uncovered";
     else {
       const r = await bfLoad();
@@ -693,7 +723,7 @@ export default async function (ctx) {
     } else {
       let resp = null, body = null, status = 0;
       try {
-        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.2" };
+        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.3" };
         if (OIL_KEY) headers.authorization = `Bearer ${OIL_KEY}`;
         const result = await bounded(async timeout => {
           const response = await ctx.http.post(FC_URL, { headers, body:{province:cnProv}, timeout });
