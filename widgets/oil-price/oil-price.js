@@ -1,5 +1,5 @@
 /**
- * 全国实时油价 v5.0.1
+ * 全国实时油价 v4.9.2
  *
  * 现价源：http://m.qiyoujiage.com/（省份 / 城市页面）
  * 历史源：BesFuel（https://github.com/BensonLaur/BesFuel）已核实的发改委调价历史（元/升，真实节点）
@@ -476,7 +476,7 @@ export default async function (ctx) {
 
   // 官方核价历史（BesFuel 快照，独立于现价源：现价失败也照常尝试，历史失败也不影响现价）
   let bf = null, bfStale = false, bfErr = "", bfReason = "";
-  if (!isAccessory && !regionInvalid && (SHOW_TREND || isSmall || (fetchError && !hasCache))) {
+  if (!isAccessory && !regionInvalid && ((SHOW_TREND && !isSmall) || (fetchError && !hasCache))) {
     if (!bfKey) bfReason = "uncovered";
     else {
       const r = await bfLoad();
@@ -693,7 +693,7 @@ export default async function (ctx) {
     } else {
       let resp = null, body = null, status = 0;
       try {
-        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/5.0.1" };
+        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.2" };
         if (OIL_KEY) headers.authorization = `Bearer ${OIL_KEY}`;
         const result = await bounded(async timeout => {
           const response = await ctx.http.post(FC_URL, { headers, body:{province:cnProv}, timeout });
@@ -845,103 +845,82 @@ export default async function (ctx) {
     return {type:'widget',padding:2,refreshAfter:refreshTime,
       children:circular ? [line(label,10),line(value,12)] : rectangular ? [line(`${regionName} ${FUEL_LABEL} ${value}`,14),line(timeStr,10)] : [line(`${label} ${value}`,13)]};
   }
-  const duo=(light,dark)=>({light,dark});
-  const ink=duo('#191B33','#FAFAFF'), subtle=duo('#60637D','#C0C1DD');
-  const violet=duo('#6246C9','#C1AFFF'), tintRow=duo('#EFEBFF','#30294D');
-  const panel=duo('#F3F4FB','#222335'), border=duo('#DFE1EF','#38384C');
-  const rise=duo('#BC314F','#FF879C'), fall=duo('#007455','#63E6AD');
-  const small=isSmall, big=isLarge;
-  const txt=(text,size,color=ink,weight='medium',flex=0,textAlign='left')=>({type:'text',text,font:{size,weight},textColor:color,maxLines:1,minScale:.68,textAlign,...(flex?{flex}:{})});
-  const row=(children,height,gap=4,extra={})=>({type:'stack',direction:'row',alignItems:'center',height,gap,children,...extra});
-  const col=(children,gap=0,extra={})=>({type:'stack',direction:'column',gap,children,...extra});
-  const symbol=(name,size)=>({type:'image',src:'sf-symbol:'+name,width:size,height:size,color:violet});
-  const separator={type:'stack',width:1,height:34,backgroundColor:border,children:[{type:'spacer'}]};
-  const rowRule={type:'stack',height:1,backgroundColor:border,children:[{type:'spacer'}]};
-  const areaTitle=regionInvalid?'地区参数错误':(regionName||cnCity||cnProv)+(reference?'参考价':'油价');
-  const daysLeft=nextShow?Math.round((nextShow-today0)/86400000):null;
-  const countdown=daysLeft===null?'待更新':daysLeft===0?'今天':`还有 ${daysLeft} 天`;
-  const priceLine=(item,index)=>{
-    const history=bf?.grades?.[BF_GRADE[item.key]]?.history||[];
-    const last=history[history.length-1];
-    const past=history.length>1?history[history.length-2]:null;
-    const diff=!last||!past?null:+(last.price-past.price).toFixed(2);
-    const direction=diff===null?null:diff>0?1:diff<0?-1:0;
-    const change=diff===null?'—':direction===0?'持平':`${direction>0?'▲':'▼'}${Math.abs(diff).toFixed(2)}`;
-    const label=item.key==='diesel'?'柴油':small||!big?item.label:item.label+'汽油';
-    const accent=item.key===FUEL_KEY;
-    const height=small?22:big?29:25;
-    const amount=row([txt(fmt(item.price),big?17:12,ink,'bold'),txt('元/L',big?9:8,subtle)],height,1,{flex:1.6});
-    const price=row([txt(label,small?10:big?12:10,accent?violet:ink,accent?'semibold':'regular',big?1.35:1),amount,txt(change,small?8:big?9:8,direction>0?rise:direction<0?fall:subtle,'semibold',1,'right')],height,big?5:2,{padding:[0,big?9:3,0,big?9:3],backgroundColor:accent?tintRow:undefined,borderRadius:accent?9:0});
-    return col([...(index?[rowRule]:[]),price],0,{height:height+(index?1:0)});
-  };
-  const chartWidth=big?(isXL?550:268):120,chartHeight=big?65:52;
-  const svgPoints=SHOW_TREND?chartPoints.slice(-10):[];
-  let svg=`<svg xmlns='http://www.w3.org/2000/svg' width='${chartWidth}' height='${chartHeight}' viewBox='0 0 ${chartWidth} ${chartHeight}'><defs><linearGradient id='violetFill' x1='0' x2='0' y1='0' y2='1'><stop offset='0' stop-color='#8066E8' stop-opacity='.35'/><stop offset='1' stop-color='#8066E8' stop-opacity='.025'/></linearGradient></defs>`;
-  if(svgPoints.length){
-    const values=svgPoints.map(point=>point.v),low=Math.min(...values),high=Math.max(...values);
-    const x=i=>svgPoints.length===1?chartWidth/2:10+i*(chartWidth-20)/(svgPoints.length-1);
-    const y=value=>7+(chartHeight-20)*(high===low?.5:1-(value-low)/(high-low));
-    const segments=[];let current=[];
-    svgPoints.forEach((point,index)=>{
-      if(index&&seriesGaps.includes(index+chartPoints.length-svgPoints.length)){if(current.length)segments.push(current);current=[];}
-      current.push({point,x:x(index),y:y(point.v)});
-    });if(current.length)segments.push(current);
-    for(const segment of segments){
-      const path=segment.map(item=>`${item.x.toFixed(1)} ${item.y.toFixed(1)}`).join(' L');
-      const first=segment[0],last=segment[segment.length-1];
-      svg+=`<path d='M${first.x} ${chartHeight-10} L${path} L${last.x} ${chartHeight-10} Z' fill='url(#violetFill)'/>`;
-      svg+=`<path d='M${path}' fill='none' stroke='#8066E8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/>`;
-      segment.forEach(({point,x:px,y:py},index)=>{const quote=point.kind==='quote';if(index===segment.length-1||quote||point.kind==='unchanged')svg+=`<circle cx='${px}' cy='${py}' r='${quote?4:3}' fill='${quote?'#2574E8':point.kind==='unchanged'?'#fff':'#8066E8'}' stroke='#fff' stroke-width='1.5'/>`;});
+  const small = isSmall, large = isLarge;
+  const width = small ? 158 : isXL ? 684 : 338;
+  const height = large ? 354 : 158;
+  const paper = '#FCFCFB', ink = '#182526', muted = '#59696D', pine = '#09564F';
+  const safe = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let art = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' viewBox='0 0 ${width} ${height}'><rect width='100%' height='100%' fill='${paper}'/>`;
+  function text(x,y,value,size,color=ink,weight=500,anchor='start',limit=width) {
+    const units = Array.from(String(value)).reduce((sum,ch)=>sum+(/[ -~]/.test(ch) ? .59 : 1),0);
+    art+=`<text x='${x}' y='${y}' font-family='Helvetica Neue, PingFang SC, sans-serif' font-size='${Math.min(size,limit/Math.max(1,units))}' font-weight='${weight}' text-anchor='${anchor}' fill='${color}'>${safe(value)}</text>`;
+  }
+  function line(x,y,endX,endY,color='#DFE6E5',stroke=0.8,dash='') {
+    art+=`<line x1='${x}' y1='${y}' x2='${endX}' y2='${endY}' stroke='${color}' stroke-width='${stroke}' stroke-linecap='round' ${dash?`stroke-dasharray='${dash}'`:''}/>`;
+  }
+  const side = small ? 12 : 17;
+  const area = regionInvalid ? '地区错误' : regionName || cnCity || cnProv;
+  const head = small ? 22 : large ? 32 : 25;
+  text(side,head,regionInvalid ? '地区参数错误' : area+(reference?'参考价':'油价'),small?13:large?18:15,ink,700,'start',small?78:width-175);
+  text(width-side,head,small?timeStr:`元/升   ·   ${timeStr}`,small?10:12,muted,500,'end',small?53:155);
+  const step = (width-2*(side-3))/(small?2:4);
+  const top = small ? 30 : large ? 48 : 35;
+  const cell = small ? 40 : large ? 66 : 51;
+  allRows.forEach((row,index)=>{
+    const center = side-3+step*((index%(small?2:4))+.5);
+    const base = top+(small && index>=2?43:0);
+    const active = row.key===FUEL_KEY;
+    if(active) art+=`<rect x='${center-step/2+1}' y='${base}' width='${step-2}' height='${cell}' rx='${small?10:13}' fill='${pine}'/>`;
+    text(center,base+(small?14:large?22:18),row.key==='diesel'?'0号柴油':row.label,small?10:12,active?'#C5F0DA':muted,600,'middle');
+    text(center,base+cell-(small?6:large?12:8),fmt(row.price),small?17:large?24:21,active?'#FFFFFF':ink,700,'middle',step-8);
+  });
+  const prediction = FC_ON?fcPlain:'已关闭';
+  const tone = prediction.startsWith('↑')?'#BB4633':prediction.startsWith('↓')?pine:ink;
+  if(small){
+    text(side,130,'预测',10,muted);text(146,130,prediction,11,tone,600,'end',94);
+    text(side,145,'下轮',10,muted);text(146,145,nextTimeTxt,11,ink,600,'end',94);
+  }else{
+    const points = chartPoints.slice(-10);
+    const left = large?53:19, right = large?width-22:177;
+    const floor = large?241:141, ceiling = large?164:118;
+    const heading = large?143:107;
+    text(side,heading,FUEL_LABEL+(seriesKind==='local'?'快照':'走势'),large?14:11,ink,600);
+    if(points.length){
+      const detail = overlay ? `${quoteLabel} ${fmt(focusPrice)}` : bfLatest ? `核价 ${fmt(bfLatest.v)}` : '本地记录';
+      text(right,heading,large && overlay?`核价 ${fmt(bfLatest.v)}   ·   ${detail}`:detail,large?12:10,overlay?'#2069CE':muted,500,'end',large?215:94);
+      const low=Math.min(...points.map(point=>point.v)),high=Math.max(...points.map(point=>point.v));
+      if(large){
+        for(const value of new Set([high,low])){
+          const y=high===low?(floor+ceiling)/2:value===high?ceiling:floor;
+          text(43,y+4,fmt(value),10,muted,500,'end');line(left,y,right,y,'#DCE5E3',1,'2 4');
+        }
+        text(left,261,mdLabel(points[0].d),10,muted);
+        if(points.length>1)text(right,261,mdLabel(points[points.length-1].d),10,muted,500,'end');
+      }
+      let previous=null;
+      points.forEach((point,index)=>{
+        const x=left+(right-left)*(points.length===1?.5:index/(points.length-1));
+        const y=high===low?(floor+ceiling)/2:floor-(point.v-low)/(high-low)*(floor-ceiling);
+        const quote=point.kind==='quote',color=quote?'#2069CE':'#127B6B';
+        if(previous&&!seriesGaps.includes(index+chartPoints.length-points.length))line(previous.x,previous.y,x,y,color,large?2.4:1.8,quote?'3 4':'');
+        if(large||index===points.length-1||point.kind==='unchanged')art+=`<circle cx='${x}' cy='${y}' r='${index===points.length-1?3.3:2.2}' fill='${point.kind==='unchanged'?paper:color}' stroke='${color}' stroke-width='1.3'/>`;
+        previous={x,y};
+      });
+    }else text(side,large?204:134,SHOW_TREND?'暂无历史数据':'走势已关闭',12,muted);
+    if(large){
+      line(side,277,width-side,277);
+      const cost = focusPrice?'¥'+(liters*focusPrice).toFixed(2):'--';
+      [['涨跌预测',prediction],['预计下轮',nextTimeTxt],[`${FUEL_LABEL}加满 ${liters}L`,cost]].forEach(([name,value],index)=>{
+        const center=width*(index+.5)/3;
+        text(center,301,name,11,muted,500,'middle',width/3-16);
+        text(center,327,value,16,index?ink:tone,700,'middle',width/3-17);
+      });
+    }else{
+      line(190,98,190,143);
+      text(203,111,'预测',11,muted); text(321,111,prediction,12,tone,600,'end',88);
+      text(203,139,'下轮',11,muted); text(321,139,nextTimeTxt,12,ink,600,'end',88);
     }
   }
-  svg+='</svg>';
-  const chartSrc='data:image/svg+xml;base64,'+b64(svg);
-  const chart=svgPoints.length
-    ? {type:'image',src:chartSrc,width:chartWidth,height:chartHeight,resizeMode:'contain'}
-    : row([txt(SHOW_TREND?'暂无历史':'走势已关闭',10,subtle,'medium',1,'center')],chartHeight);
-  const prediction=FC_ON?fcPlain:'已关闭';
-  const hasForecast=FC_ON&&fcValid;
-  const delta=hasForecast&&fcData.fc.dir!=='flat'?fcData.fc:{lo:0,hi:0};
-  const fillCost=focusPrice===null?'--':'¥'+(liters*focusPrice).toFixed(2);
-  const changeCost=hasForecast&&fcData.fc.dir!=='flat'?`${fcData.fc.dir==='up'?'+':'−'}¥${(liters*(delta.lo||0)).toFixed(2)}${delta.hi&&delta.hi!==delta.lo?`–${(liters*delta.hi).toFixed(2)}`:''}`:hasForecast?'持平':'暂无';
-  const unsignedCost=changeCost.replace(/^[+−]/,'');
-  const fillHint=!FC_ON?'预测已关闭':!hasForecast?'暂无预测':fcData.fc.dir==='up'?`预计多花 ${unsignedCost}`:fcData.fc.dir==='down'?`预计少花 ${unsignedCost}`:'预计油费不变';
-  const bright={light:'#FFFFFF',dark:'#181824'};
-  const headline=row([
-    symbol('fuelpump.fill',small?13:big?18:16),
-    txt(areaTitle,small?12:big?18:15,ink,'bold',1),
-    ...(!small?[symbol('arrow.clockwise',13)]:[]),txt(timeStr,small?8:big?11:9,subtle)
-  ],big?24:18,small?3:5,{padding:[0,8,0,8]});
-  const chartTitle=row([txt(FUEL_LABEL+'走势',10,ink,'semibold',1),txt(overlay?`${quoteLabel} ${fmt(focusPrice)}`:bfLatest?`核价 ${fmt(bfLatest.v)}`:svgPoints.length?'本地记录':'',9,overlay?'#2574E8':subtle)],15,3);
-  const forecastMini=[
-    row([txt('预测',9,subtle),txt(prediction,10,fcColor,'semibold',1,'right')],15,3),
-    row([txt('下轮',9,subtle),txt(nextTimeTxt,10,ink,'medium',1,'right')],15,3)
-  ];
-  const bfStats=(()=>{const history=bf?.grades?.[BF_GRADE[FUEL_KEY]]?.history||[];let up=0,down=0,flat=0;for(let index=Math.max(1,history.length-10);index<history.length;index++){const d=history[index].price-history[index-1].price;if(d>.004)up++;else if(d<-.004)down++;else flat++;}return {up,down,flat}})();
-  const rowCards=allRows.map((item,index)=>priceLine(item,index));
-  const smallTable=col(rowCards,0,{backgroundColor:bright,borderRadius:12,padding:[2,3,2,3]});
-  const priceTable=col(rowCards,0,{backgroundColor:bright,borderRadius:12,padding:[3,4,3,4]});
-  const medTable=col(rowCards,0,{backgroundColor:bright,borderRadius:13,padding:[4,5,4,5],flex:1.05});
-  const plot=col([chartTitle,chart,...(!big&&!small?forecastMini:[])],1,{backgroundColor:bright,borderRadius:13,padding:[4,5,4,5],flex:1});
-  const calendar=row([symbol('calendar',11),txt(nextShow?`${nextTimeTxt} · ${countdown}`:'调价时间待更新',9,ink,'medium',1)],16,3,{padding:[0,7,0,7]});
-  const rounds=bfStats.up+bfStats.down+bfStats.flat;
-  let children;
-  if(small){
-    children=[headline,smallTable,calendar];
-  }else if(!big){
-    children=[headline,row([medTable,plot],111,5)];
-  }else{
-    const summary= row([
-      col([txt('涨跌预测',9,subtle),txt(prediction,13,fcColor,'bold'),txt(changeCost,10,fcColor,'semibold')],2,{flex:1}),
-      separator,
-      col([txt('下次调价',9,subtle),txt(nextTimeTxt,11,ink,'semibold'),txt(countdown,9,violet)],2,{flex:1}),
-      separator,
-      col([txt(rounds?`近${rounds}轮`:'调价统计',9,subtle),txt(!rounds?'暂无历史':`${bfStats.up}涨 · ${bfStats.down}跌 · ${bfStats.flat}平`,10,ink,'semibold')],2,{flex:1.1}),
-    ],52,5,{backgroundColor:panel,borderRadius:13,padding:[5,7,5,7]});
-    const fuelLabel=row([symbol('fuelpump.fill',13),txt(`加满 ${liters}L`,10,subtle)],24,4);
-    const cost=row([txt(fillCost,15,ink,'bold'),txt(fillHint,10,hasForecast?fcColor:subtle,'semibold',1,'right')],24,5,{flex:1});
-    const fill=row([fuelLabel,cost],24,5,{backgroundColor:panel,borderRadius:15,padding:[3,9,3,9]});
-    children=[headline,priceTable,row([plot],90,4),summary,fill];
-  }
-  return {type:'widget',padding:small?7:big?8:7,gap:small?2:3,backgroundColor:duo('#F4F3FA','#171722'),children};
+  art+='</svg>';
+  return {type:'widget', padding:0, refreshAfter:refreshTime, backgroundImage:'data:image/svg+xml;base64,'+b64(art),children:[{type:'spacer'}]};
 }
