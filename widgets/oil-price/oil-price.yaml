@@ -1,5 +1,5 @@
 name: 全国实时油价
-description: 油价 v4.9.2 · 北京时间，默认每 6 小时刷新，蓝点表示独立报价。
+description: 油价 v5.0.0 · 北京时间，默认每 6 小时刷新，蓝点表示独立报价。
 author: Egern 群友 @iBL3ND
 homepage: https://github.com/a13609y/egern-modules-hub
 icon: fuelpump.fill
@@ -46,7 +46,7 @@ dns: {}
 scriptings:
   - generic:
       name: oil-price
-      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/ac992c1648cd5b7af5952cb11a6e01514f8fedb4/widgets/oil-price/oil-price.js
+      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/38b0bcfb134de52080046d7d6fd03f4b52b9c557/widgets/oil-price/oil-price.js
       timeout: 20
       env:
         region: "{{{region}}}"
