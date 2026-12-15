@@ -6,7 +6,7 @@
 # 覆盖面（顺序固定，任一失败即非零退出）：
 #   1 全仓静态校验      python3 scripts/check_repo.py（YAML/元数据/链接/目录树/自引用/rewrites 守卫）
 #   2 中国规则集专项     python3 rules/china/verify.py
-#   3 BiliBili 行为测试  node rules/bilibili-redirect/test.mjs
+#   3 BiliBili 行为测试  node rules/bilibili-redirect/test.mjs + test-auto.mjs
 #   4 Coolapk 行为测试   node <临时目录>/test.mjs（拷 test.mjs + coolapk.js→coolapk.mjs 到临时目录，
 #                        不在工作区生成 coolapk.mjs，也不覆盖用户已有文件）
 #   5 BiliBili 开关解析   python3 scripts/tests/test_bilibili_toggles.py（合成样本，无网络无凭据）
@@ -50,6 +50,7 @@ run 'china verify' python3 rules/china/verify.py
 
 step '3/7 BiliBili Redirect 行为测试'
 run 'bilibili-redirect test' node rules/bilibili-redirect/test.mjs
+run 'bilibili-redirect auto test' node rules/bilibili-redirect/test-auto.mjs
 
 step '4/7 Coolapk 行为测试（临时目录，不写工作区）'
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/egern-gate.XXXXXX")

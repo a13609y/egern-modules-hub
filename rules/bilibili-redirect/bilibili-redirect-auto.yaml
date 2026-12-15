@@ -1,0 +1,20 @@
+name: '📺 BiliBili 自动选线'
+description: '播放时试读原站与阿里、腾讯、华为镜像，择快使用，失败直放。需要 HTTPS 解密，请勿与手选版同时启用。'
+author: a13609y
+homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/bilibili-redirect
+icon: https://github.com/Biliverse/Redirect/raw/main/src/assets/icon_rounded.png
+scriptings:
+  - http_request:
+      name: BiliBili.Auto.Media
+      match: '^https?://(?:(?:upos-sz-mirror[\w-]+|cn-hk-eq-[\d-]+)\.bilivideo\.com|upos-(?:sz|hz|bstar1)-mirrorakam\.akamaized\.net)(?::(?:80|443|4483))?/upgcxcode/[^?#]+\.m4s(?:\?[^#]*)?$'
+      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/bilibili-redirect/bilibili-redirect-auto.js
+      timeout: 3
+mitm:
+  hostnames:
+    includes:
+      - upos-sz-mirror*.bilivideo.com
+      - cn-hk-eq-*.bilivideo.com
+      - upos-*-mirrorakam.akamaized.net
+      - upos-sz-mirror*.bilivideo.com:4483
+      - cn-hk-eq-*.bilivideo.com:4483
+      - upos-*-mirrorakam.akamaized.net:4483
