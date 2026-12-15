@@ -46,7 +46,7 @@ dns: {}
 scriptings:
   - generic:
       name: oil-price
-      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/baf45ef8c8c585033a1e1c1c3dba2676725bc72d/widgets/oil-price/oil-price.js
+      script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/ac992c1648cd5b7af5952cb11a6e01514f8fedb4/widgets/oil-price/oil-price.js
       timeout: 20
       env:
         region: "{{{region}}}"
