@@ -3,11 +3,22 @@ description: '播放时试读原站与阿里、腾讯、华为镜像，择快使
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/bilibili-redirect
 icon: https://github.com/Biliverse/Redirect/raw/main/src/assets/icon_rounded.png
+env_schema:
+  BiliAutoNotify:
+    name: 自动选线诊断通知
+    description: 开启后，命中视频分片时发送选线结果通知；最多每分钟一条。
+    default_value: 'false'
+    options:
+      - 'true'
+      - 'false'
 scriptings:
   - http_request:
       name: BiliBili.Auto.Media
       match: '^https?://(?:(?:upos-sz-mirror[\w-]+|cn-hk-eq-[\d-]+)\.bilivideo\.com|upos-(?:sz|hz|bstar1)-mirrorakam\.akamaized\.net)(?::(?:80|443|4483))?/upgcxcode/[^?#]+\.m4s(?:\?[^#]*)?$'
       script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/bilibili-redirect/bilibili-redirect-auto.js
+      update_interval: 300
+      env:
+        BiliAutoNotify: 'false'
       timeout: 3
 mitm:
   hostnames:

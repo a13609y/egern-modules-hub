@@ -7,6 +7,20 @@ function log(message) {
   } catch {}
 }
 
+async function notifyDecision(ctx, body) {
+  if (String(ctx.env?.BiliAutoNotify).trim().toLowerCase() !== 'true') return;
+  try {
+    const key = 'bili.auto.notify.v1';
+    const now = Date.now();
+    const last = Number(ctx.storage.get(key));
+    if (last > 0 && now >= last && now - last < 60000) return;
+    ctx.storage.set(key, String(now));
+    await ctx.notify({ title: 'BiliBili 自动选线 · 诊断', body, sound: false });
+  } catch {
+    log('notification result=error');
+  }
+}
+
 async function probe(ctx, host, path) {
   const started = Date.now();
   const headers = { Range: `bytes=0-${bytes - 1}`, 'Accept-Encoding': 'identity' };
@@ -89,23 +103,31 @@ export default async function(ctx) {
       ctx.storage.set(key, JSON.stringify({ network: hash, host, until: Date.now() + (host ? 120000 : 15000) }));
     }
     if (!host) {
+      const message = `测速失败；保持源站 ${source}`;
       log(`selected source=${source} target=original action=direct reason=no-valid-probe`);
+      await notifyDecision(ctx, message);
       return;
     }
     if (host === source) {
+      const message = `源站最快；保持 ${source}`;
       log(`selected source=${source} target=original action=direct reason=fastest`);
+      await notifyDecision(ctx, message);
       return;
     }
     if (!mirrors.includes(host)) {
+      const message = `选中 ${host}，当前不支持改写；保持 ${source}`;
       log(`selected source=${source} action=direct reason=unsupported-target`);
+      await notifyDecision(ctx, message);
       return;
     }
     const headers = request.headers;
     if (headers.has('Host')) headers.set('Host', host);
     log(`selected source=${source} target=${host} action=rewrite`);
+    await notifyDecision(ctx, `已改写：${source} → ${host}`);
     return { url: `https://${host}${path}`, headers };
   } catch {
     log('handler result=error');
+    await notifyDecision(ctx, '脚本执行异常；请求保持原样');
     return;
   }
 }
