@@ -1,5 +1,5 @@
 /**
- * ⛽ 全国实时油价小组件 v4.7.4（Egern 模块版 · 放大模式回归：中号走势图回到 v4.7.1 的「固定 205pt 名义宽 + 两侧弹性 spacer 居中」方案，不再用 flex:1/cover 吃满左栏——v4.7.2 的拉伸在放大模式下会跨过竖分隔线压到右栏；其余（98 号 10.39 完整显示、小号四格 46pt + 两行信息块、右栏三块 36pt）全部保留） · 预测统一元/升 + 四油品区间（汽油/柴油密度换算）/ 三尺寸预测文案精简）
+ * 全国实时油价 v4.8.1
  *
  * 现价源：http://m.qiyoujiage.com/（省份 / 城市页面）
  * 历史源：BesFuel（https://github.com/BensonLaur/BesFuel）已核实的发改委调价历史（元/升，真实节点）
@@ -23,17 +23,17 @@
  */
 
 const PAD2 = (n) => String(n).padStart(2, "0");
-const MD = (d) => `${d.getMonth() + 1}月${d.getDate()}日`;
-const MDs = (d) => `${d.getMonth() + 1}/${d.getDate()}`;   // 紧凑日期：宽预算紧张的行用（同图表横轴风格）
-const YMD = (d) => `${d.getFullYear()}-${PAD2(d.getMonth() + 1)}-${PAD2(d.getDate())}`;
+const MD = (d) => `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
+const MDs = (d) => `${d.getUTCMonth() + 1}/${d.getUTCDate()}`;   // 紧凑日期：宽预算紧张的行用（同图表横轴风格）
+const YMD = (d) => `${d.getUTCFullYear()}-${PAD2(d.getUTCMonth() + 1)}-${PAD2(d.getUTCDate())}`;
 
 /** 10 个工作日（跳过周六周日；不含法定节假日调整，故只称「预计」） */
 function addWorkdays(date, n) {
   const d = new Date(date.getTime());
   let c = 0;
   while (c < n) {
-    d.setDate(d.getDate() + 1);
-    const wd = d.getDay();
+    d.setUTCDate(d.getUTCDate() + 1);
+    const wd = d.getUTCDay();
     if (wd !== 0 && wd !== 6) c++;
   }
   return d;
@@ -124,7 +124,7 @@ function chartSVG(points, opt) {
   let cur = [];
   for (let i = 0; i < n; i++) {
     const p = { x: +X(i).toFixed(1), y: +Y(vals[i]).toFixed(1) };
-    if (i === 0 || gaps.includes(i)) { if (cur.length) runs.push(cur); cur = [p]; }
+    if (i === 0 || gaps.includes(i) || pts[i].kind === 'quote') { if (cur.length) runs.push(cur); cur = [p]; }
     else cur.push(p);
   }
   if (cur.length) runs.push(cur);
@@ -156,7 +156,10 @@ function chartSVG(points, opt) {
   }
   const lx = X(n - 1).toFixed(1), ly = Y(vals[n - 1]).toFixed(1);
   const rLast = H >= 90 ? 5 : 4.2;
-  if (pts[n - 1].kind === "unchanged") s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='none' stroke='${GREEN}' stroke-width='2'/>`;
+  if (pts[n - 1].kind === 'quote') {
+    if (!gaps.includes(n - 1)) s += `<line x1='${X(n-2)}' y1='${Y(vals[n-2])}' x2='${lx}' y2='${ly}' stroke='#007AFF' stroke-width='1.5' stroke-dasharray='3 2'/>`;
+    s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='#007AFF'/>`;
+  } else if (pts[n - 1].kind === "unchanged") s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='none' stroke='${GREEN}' stroke-width='2'/>`;
   else s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='${GREEN}'/>`;
 
   // 横轴：首 / 中 / 尾真实日期（M/D），先量宽再决定是否画中间标签，保证不切边、不互相遮挡
@@ -236,15 +239,22 @@ export default async function (ctx) {
     .replace(/^\/+|\/+$/g, "")
     .toLowerCase();
 
-  if (/[\u4e00-\u9fa5]/.test(regionParam)) {
-    const segs = regionParam.split(/[\/、,，]/).filter(Boolean);
-    const cn = [...new Set(segs)].join("");
-    if (PROV[cn]) regionParam = PROV[cn];
-    else if (segs.length === 2 && PROV[segs[0]] && CITY[segs[1]]) regionParam = PROV[segs[0]] + "/" + CITY[segs[1]];
-    else if (cn.length > 2 && PROV[cn.slice(0, 2)] && CITY[cn.slice(2)]) regionParam = PROV[cn.slice(0, 2)] + "/" + CITY[cn.slice(2)];
-    else if (CITY[cn]) regionParam = (CITY_PROV[cn] ? PROV[CITY_PROV[cn]] + "/" : "") + CITY[cn];
-    else regionParam = "";
+  if (!regionParam) regionParam = 'hainan/haikou';
+  const bySlug = (map, slug) => Object.keys(map).find(name => map[name] === slug);
+  if (/[一-龥]/.test(regionParam)) {
+    const name = regionParam.replace(/[、,，/]/g, '').replace(/壮族自治区|回族自治区|维吾尔自治区|自治区|省|市/g, '');
+    const province = Object.keys(PROV).find(key => name.startsWith(key));
+    const city = province ? name.slice(province.length) : name;
+    const parent = province || CITY_PROV[city];
+    regionParam = !parent ? '' : !city || city === parent ? PROV[parent]
+      : CITY_PROV[city] === parent ? `${PROV[parent]}/${CITY[city]}` : '';
+  } else if (!regionParam.includes('/')) {
+    const city = bySlug(CITY, regionParam);
+    if (city) regionParam = `${PROV[CITY_PROV[city]]}/${regionParam}`;
   }
+  const [provinceSlug, citySlug] = regionParam.split('/');
+  const namedCity = bySlug(CITY, citySlug);
+  if (!bySlug(PROV, provinceSlug) || (namedCity && PROV[CITY_PROV[namedCity]] !== provinceSlug)) regionParam = '';
 
   const validRegion = /^[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(regionParam);
   const regionInvalid = !validRegion;
@@ -360,17 +370,15 @@ export default async function (ctx) {
     if (usable && cached.fetchedAt && Date.now() - cached.fetchedAt < BF_TTL) {
       return { slice: cached, stale: false, err: "" };
     }
-    const started = Date.now();
+    const historyEnd = Math.min(deadline, Date.now()+5500);
     let err = "";
     for (const url of BF_URLS) {
-      if (Date.now() - started > 13000) { err = err || "历史源总超时"; break; }
+      if (historyEnd - Date.now() < 500) break;
       try {
-        const resp = await ctx.http.get(url, {
-          headers: { "user-agent": "EgernOilWidget/4.1 (BesFuel official-price history)", accept: "application/json" },
-          timeout: 6000,
-        });
-        if (!resp || resp.status !== 200) { err = `HTTP ${resp ? resp.status : "?"}`; continue; }
-        const txt = await resp.text();
+        const txt = await bounded(async timeout => {
+          const response = await ctx.http.get(url, { headers:{accept:'application/json'}, timeout });
+          return response.status === 200 ? await response.text() : '';
+        }, Math.min(2500, historyEnd-Date.now()));
         if (!txt || txt.length < 1000) { err = "响应过短"; continue; }
         let json = null;
         try { json = JSON.parse(txt); } catch (_) { err = "JSON 解析失败"; continue; }
@@ -403,14 +411,30 @@ export default async function (ctx) {
 
   const family = String(ctx.widgetFamily ?? "systemMedium");
   const isSmall = family === "systemSmall";
-  const isLarge = family === "systemLarge" || family === "systemExtraLarge";
+  const isLarge = family === "systemLarge" || family.startsWith('systemExtraLarge');
   const isAccessory = /^accessory/.test(family);
 
-  const now = new Date();
-  const timeStr = `${PAD2(now.getHours())}:${PAD2(now.getMinutes())}`;
+  const start = Date.now(), deadline = start + (isAccessory ? 6000 : 16500);
+  const remaining = () => deadline - Date.now();
+  const timeoutFor = limit => {
+    if (remaining() < 500) throw Error('刷新预算不足');
+    return Math.min(limit, remaining());
+  };
+  async function bounded(task, limit) {
+    const ms = timeoutFor(limit);
+    if (typeof setTimeout !== 'function' || typeof clearTimeout !== 'function') return task(ms);
+    let timer;
+    try {
+      return await Promise.race([task(ms), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('超时')), ms);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  const beijing = ms => new Date(ms + 28800000);
+  const now = beijing(start);
+  const isXL = family.startsWith('systemExtraLarge');
   let refreshHours = parseFloat(String(ctx.env.REFRESH_HOURS ?? "6"));
   if (!isFinite(refreshHours) || refreshHours < 1 || refreshHours > 24) refreshHours = 6;
-  const refreshTime = new Date(Date.now() + refreshHours * 3600 * 1000).toISOString();
 
   // ════════════════════════════════════════════════════════════
   // 2. 调色板（深浅色自适应）
@@ -455,16 +479,18 @@ export default async function (ctx) {
   let regionName = "";
   let adj = null;                       // { month, day, dir, range, unit }
   let hist = [];                        // [{ d:"YYYY-MM-DD", v:{p92..} }]
-  let hasCache = false;
+  const keys = ['p92','p95','p98','diesel'];
+  const validPrices = values => keys.every(key => values[key] === null || (Number.isFinite(values[key]) && values[key] > 0 && values[key] < 100)) && keys.filter(key => values[key] !== null).length >= 3;
+  let hasCache = false, fetchedAt = 0;
 
   try {
     const cached = ctx.storage.getJSON(CACHE_KEY);
-    if (cached && cached.prices) {
+    if (cached && cached.prices && start >= cached.fetchedAt && start - cached.fetchedAt < 86400000 && validPrices(cached.prices)) {
       prices = cached.prices;
       regionName = cached.regionName || "";
       adj = cached.adj || null;
       hist = Array.isArray(cached.hist) ? cached.hist.filter((h) => h && h.d && h.v) : [];
-      hasCache = true;
+      hasCache = true; fetchedAt = cached.fetchedAt;
     }
   } catch (_) {}
 
@@ -475,52 +501,34 @@ export default async function (ctx) {
     fetchError = true;
     errorMsg = "地区参数无效";
   } else try {
-    let html = "";
-    let lastStatus = 0;
+    let html = '', selected = null;
     for (const cand of regionCandidates) {
-      const resp = await ctx.http.get(`http://m.qiyoujiage.com/${cand}.shtml`, {
-        headers: {
-          referer: "http://m.qiyoujiage.com/",
-          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-        },
-        timeout: 15000,
-      });
-      lastStatus = resp.status;
-      if (resp.status === 200) { html = await resp.text(); break; }
-    }
-    if (!html) throw new Error(`HTTP ${lastStatus}: 页面不存在`);
-
-    const titleMatch = html.match(/<title>([^_]+)_/);
-    if (titleMatch?.[1]) {
-      regionName = titleMatch[1].trim().replace(/(油价|实时|今日|最新|查询|价格)/g, "").trim();
-    }
-
-    // 汽柴油价格
-    const regPrice = /<dl>[\s\S]+?<dt>(.*油)<\/dt>[\s\S]+?<dd>(.*)\(元\)<\/dd>/gm;
-    const priceList = [];
-    let m = null;
-    while ((m = regPrice.exec(html)) !== null) {
-      if (m.index === regPrice.lastIndex) regPrice.lastIndex++;
-      priceList.push({ name: m[1].trim(), value: m[2].trim() });
-    }
-
-    if (priceList.length >= 3) {
-      const nameMap = {
-        "92 号": "p92", "92": "p92",
-        "95 号": "p95", "95": "p95",
-        "98 号": "p98", "98": "p98",
-        "0 号": "diesel", "柴油": "diesel",
-      };
-      const next = { p92: null, p95: null, p98: null, diesel: null };
-      priceList.forEach((item) => {
-        const key = Object.keys(nameMap).find((k) => item.name.includes(k));
-        if (key) {
-          const v = parseFloat(item.value);
-          if (!isNaN(v)) next[nameMap[key]] = v;
+      if (remaining() < 500) break;
+      try {
+        const body = await bounded(async timeout => {
+          const response = await ctx.http.get(`http://m.qiyoujiage.com/${cand}.shtml`, {
+            headers: { referer: 'http://m.qiyoujiage.com/', 'user-agent': 'Mozilla/5.0' }, timeout
+          });
+          return response.status === 200 ? await response.text() : '';
+        }, isAccessory ? 2850 : 4000);
+        const values = { p92:null, p95:null, p98:null, diesel:null };
+        const pattern = /<dt\b[^>]*>([\s\S]*?)<\/dt>\s*<dd\b[^>]*>([\s\S]*?)<\/dd>/gi;
+        let match;
+        while ((match = pattern.exec(body))) {
+          const label = match[1].replace(/<[^>]+>|\s|&nbsp;/g,'');
+          const grade = label.match(/^[一-龥]*(92|95|98|0)(?:号|#|＃)?(?:汽|柴)油$/);
+          const key = label === '柴油' || grade?.[1] === '0' ? 'diesel' : grade ? 'p'+grade[1] : '';
+          const value = match[2].replace(/<[^>]+>|\s|&nbsp;/g,'').match(/^(\d{1,2}(?:\.\d{1,3})?)(?:[（(]?元(?:\/升)?[)）]?)?$/);
+          if (key && value) values[key] = Number(value[1]);
         }
-      });
-      prices = next;
-
+        if (!validPrices(values)) continue;
+        selected = values; html = body;
+        regionName = cand.includes('/') ? cnCity || body.match(/<title>([^_<>]+?)油价/)?.[1] || cand.split('/')[1] : cnProv;
+        break;
+      } catch (_) {}
+    }
+    if (selected) {
+      prices = selected; fetchedAt = Date.now(); adj = null;
       // 调价信息（站点 tishi 文本，真实数据；不含变化率，所以不做幅度预测）
       if (SHOW_TREND) {
         const tIdx = html.indexOf('class="tishi"');
@@ -559,8 +567,8 @@ export default async function (ctx) {
       // 同日期只更新数值；价格没变不新增点（不重复填点、不伪造历史）。
       let pd = YMD(now);
       if (adj && adj.month && adj.day) {
-        const ad = new Date(now.getFullYear(), adj.month - 1, adj.day);
-        if (ad.getTime() - now.getTime() > 45 * 86400000) ad.setFullYear(now.getFullYear() - 1);
+        const ad = new Date(Date.UTC(now.getUTCFullYear(), adj.month - 1, adj.day));
+        if (ad.getTime() - now.getTime() > 45 * 86400000) ad.setUTCFullYear(now.getUTCFullYear() - 1);
         if (ad.getTime() <= now.getTime()) pd = YMD(ad);
       }
       const snap = { p92: prices.p92, p95: prices.p95, p98: prices.p98, diesel: prices.diesel };
@@ -577,17 +585,17 @@ export default async function (ctx) {
       }
       if (hist.length > 12) hist = hist.slice(hist.length - 12);
 
-      ctx.storage.setJSON(CACHE_KEY, { prices, regionName, adj, hist });
-    } else {
-      if (!hasCache) { fetchError = true; errorMsg = "解析失败"; }
-    }
-  } catch (e) {
-    if (!hasCache) { fetchError = true; errorMsg = e.message; }
-  }
+      try { ctx.storage.setJSON(CACHE_KEY, { prices, regionName, adj, hist, fetchedAt }); } catch (_) {}
+    } else fetchError = true;
+  } catch (_) { fetchError = true; }
+  const refreshTime = new Date(Date.now() + (fetchError && !regionInvalid ? 900000 : refreshHours * 3600000)).toISOString();
+  const stamp = beijing(fetchedAt);
+  const clock = `${PAD2(stamp.getUTCHours())}:${PAD2(stamp.getUTCMinutes())}`;
+  let timeStr = !fetchedAt ? '未更新' : !fetchError ? clock : '缓存 ' + (YMD(stamp) === YMD(now) ? clock : MDs(stamp));
 
   // 官方核价历史（BesFuel 快照，独立于现价源：现价失败也照常尝试，历史失败也不影响现价）
   let bf = null, bfStale = false, bfErr = "", bfReason = "";
-  if (SHOW_TREND && !isSmall && !isAccessory && !regionInvalid) {
+  if (!isAccessory && !regionInvalid && ((SHOW_TREND && !isSmall) || (fetchError && !hasCache))) {
     if (!bfKey) bfReason = "uncovered";
     else {
       const r = await bfLoad();
@@ -595,7 +603,17 @@ export default async function (ctx) {
       if (!bf) bfReason = "fail";
     }
   }
-
+  let reference = false;
+  if (bf && fetchError && !hasCache && /^\d{4}-\d{2}-\d{2}$/.test(bf.checkedAt)) {
+    const age = now.getTime() - Date.parse(bf.checkedAt+'T00:00:00Z');
+    if (age >= 0 && age < 15*86400000) {
+      for (const key of keys) {
+        const value = bf.grades[BF_GRADE[key]]?.price;
+        if (Number.isFinite(value) && value > 0 && value < 100) prices[key] = value;
+      }
+      reference = true; regionName = bf.name; timeStr = '核价 '+bf.checkedAt.slice(5).replace('-','/');
+    }
+  }
   // ════════════════════════════════════════════════════════════
   // 3b. 官方涨跌预测（POST https://v1.apizero.cn/api/oil-price）
   //     合约只按官方文档实现（未实机试调）：鉴权 Authorization: Bearer <API Key>（可选，
@@ -753,37 +771,51 @@ export default async function (ctx) {
   function fcNextDate(txt, base) {
     const m = String(txt ?? "").match(/(\d{1,2})月(\d{1,2})日/);
     if (!m) return null;
-    const d = new Date(base.getFullYear(), +m[1] - 1, +m[2]);
-    if (d.getTime() < base.getTime() - 30 * 86400000) d.setFullYear(base.getFullYear() + 1);   // 跨年提示
+    const d = new Date(Date.UTC(base.getUTCFullYear(), +m[1] - 1, +m[2]));
+    if (d.getTime() < base.getTime() - 30 * 86400000) d.setUTCFullYear(base.getUTCFullYear() + 1);   // 跨年提示
     return isNaN(d.getTime()) ? null : d;
   }
 
   let fcData = null, fcState = "", fcNote = "";
-  if (FC_ON && cnProv && !regionInvalid) {
+  if (FC_ON && cnProv && !regionInvalid && !isAccessory) {
     try { fcData = ctx.storage.getJSON(FC_DATA); } catch (_) { fcData = null; }
     if (fcData && fcData.fcv !== FC_VERSION) {                     // 旧缓存（含吨价）就地归一，只写 FC_DATA
       fcData = fcCompat(fcData);
       try { ctx.storage.setJSON(FC_DATA, fcData); } catch (_) {}
     }
     const todayBJ = bjDay(Date.now());
-    let budget = null, budgetOk = true;
-    try { budget = ctx.storage.getJSON(FC_BUDGET); } catch (_) { budgetOk = false; }
-    const saveBudget = (state, code) => {
-      try { ctx.storage.setJSON(FC_BUDGET, { day: todayBJ, state, code: code || 0, at: new Date().toISOString() }); } catch (_) {}
+    const provinceKey = FC_BUDGET + '_' + cnProv;
+    const writeChecked = (key, value) => {
+      try {
+        ctx.storage.setJSON(key, value);
+        const saved = ctx.storage.getJSON(key);
+        return saved && saved.token === value.token && saved.state === value.state && saved.day === value.day;
+      } catch (_) { return false; }
     };
-    if (!budgetOk) {
-      fcState = "no-budget";                       // 故障关闭：读不到预算就不发请求
-    } else if (budget && budget.day === todayBJ) {
-      fcState = String(budget.state || "used");    // 今天已请求过（成功/失败都算），不重试
+    let globalBudget, budget, readable = true;
+    try {
+      globalBudget = ctx.storage.getJSON(FC_BUDGET);
+      budget = ctx.storage.getJSON(provinceKey);
+    } catch (_) { readable = false; }
+    const token = `${Date.now()}-${Math.random()}`;
+    const saveBudget = (state, code) => {
+      const record = {day:todayBJ, token, state, code, at:new Date().toISOString()};
+      if (state === 'quota') writeChecked(FC_BUDGET, record);
+      return writeChecked(provinceKey, record);
+    };
+    const blocked = globalBudget?.day === todayBJ || budget?.day === todayBJ || fcData?.day === todayBJ;
+    if (!readable || blocked || remaining() < 1800 || !saveBudget('reserved',0)) {
+      fcState = 'no-budget';
     } else {
-      saveBudget("reserved", 0);                   // 先落预算再发请求：中途失败也算今天已用
       let resp = null, body = null, status = 0;
       try {
-        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.7.4" };
+        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.8.1" };
         if (OIL_KEY) headers.authorization = `Bearer ${OIL_KEY}`;
-        resp = await ctx.http.post(FC_URL, { headers, body: { province: cnProv }, timeout: 8000 });
-        status = resp ? resp.status : 0;
-        if (status !== 429) { try { body = await resp.json(); } catch (_) { body = null; } }
+        const result = await bounded(async timeout => {
+          const response = await ctx.http.post(FC_URL, { headers, body:{province:cnProv}, timeout });
+          return {status:response.status, body:response.status === 429 ? null : await response.json()};
+        },4500);
+        status = result.status; body = result.body;
       } catch (e) {
         fcNote = (e && e.message) || "网络错误";
       }
@@ -792,7 +824,7 @@ export default async function (ctx) {
       const auth = code === 4011 || code === 4013 || code === 4014 || code === 4015;
       if (quota) { fcState = "quota"; saveBudget("quota", code); }
       else if (auth) { fcState = "auth"; saveBudget("auth", code); }
-      else if (code === 0 && body && body.data && typeof body.data === "object") {
+      else if (status === 200 && code === 0 && body?.data && typeof body.data === 'object') {
         const d = body.data;
         const nd = fcNextDate(d.next_adjustment, now);
         const rec = {
@@ -821,13 +853,13 @@ export default async function (ctx) {
   // ════════════════════════════════════════════════════════════
   let adjDate = null;
   if (adj) {
-    adjDate = new Date(now.getFullYear(), adj.month - 1, adj.day);
-    if (adjDate.getTime() - now.getTime() > 45 * 86400000) adjDate.setFullYear(now.getFullYear() - 1); // 跨年
+    adjDate = new Date(Date.UTC(now.getUTCFullYear(), adj.month - 1, adj.day));
+    if (adjDate.getTime() - now.getTime() > 45 * 86400000) adjDate.setUTCFullYear(now.getUTCFullYear() - 1); // 跨年
   }
   // 下轮日期只认「未来」：日期早于今天的一律不再当下一轮（否则会把过去错当下一轮）
-  const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today0 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   let nextDate = null, nextSource = "local", nextStale = false;
-  const bfNextD = bf && /^\d{4}-\d{2}-\d{2}$/.test(bf.nextDate || "") ? new Date(`${bf.nextDate}T00:00:00`) : null;
+  const bfNextD = bf && /^\d{4}-\d{2}-\d{2}$/.test(bf.nextDate || "") ? new Date(`${bf.nextDate}T00:00:00Z`) : null;
   if (bfNextD && !isNaN(bfNextD.getTime()) && bfNextD.getTime() >= today0.getTime()) {
     nextDate = bfNextD;
     nextSource = "besfuel";
@@ -842,7 +874,7 @@ export default async function (ctx) {
 
   // 涨跌预测只认：文档 forecast + 未来预测窗口 + 15 天内缓存。三者缺一 → 暂无预测
   const FC_FRESH_MS = 15 * 86400000;
-  const fcNextD = fcData && /^\d{4}-\d{2}-\d{2}$/.test(fcData.nextDate || "") ? new Date(`${fcData.nextDate}T00:00:00`) : null;
+  const fcNextD = fcData && /^\d{4}-\d{2}-\d{2}$/.test(fcData.nextDate || "") ? new Date(`${fcData.nextDate}T00:00:00Z`) : null;
   const fcWindowOk = !!(fcNextD && !isNaN(fcNextD.getTime()) && fcNextD.getTime() >= today0.getTime());
   const fcValid = !!(fcData && fcData.fc && fcWindowOk && (Date.now() - (fcData.fetchedAt || 0)) <= FC_FRESH_MS);
   const fcArrow = !fcValid ? "" : fcData.fc.dir === "up" ? "↑" : fcData.fc.dir === "down" ? "↓" : "→";
@@ -869,10 +901,10 @@ export default async function (ctx) {
   ];
   const hasAnyPrice = allRows.some((r) => r.price !== null && r.price !== undefined);
 
-  const focusRow = allRows.find((r) => r.key === FUEL_KEY && r.price !== null) || allRows.find((r) => r.price !== null) || allRows[1];
+  const focusRow = allRows.find(row => row.key === FUEL_KEY) || allRows[1];
   const focusPrice = focusRow && focusRow.price !== null ? focusRow.price : null;
   const fmt = (v) => (v === null || v === undefined || isNaN(v) ? "--" : v.toFixed(2));
-  const titleText = regionName ? `${regionName}实时油价` : "实时油价";
+  const titleText = `${regionName || cnCity || cnProv}${reference ? '参考价' : fetchError ? '油价' : '实时油价'}`;
 
   const adjTxt = adj && adj.range
     ? `${adj.dir === "down" ? "↓" : adj.dir === "up" ? "↑" : "→"}${adj.range}`
@@ -900,9 +932,16 @@ export default async function (ctx) {
     const part = String(d).split("-");
     return part.length === 3 ? `${+part[1]}/${+part[2]}` : String(d);
   };
-  const seriesLabels = series.map((p) => mdLabel(p.d));
+  const lastQuote = series[series.length - 1];
+  const overlay = seriesKind === 'official' && !reference && Number.isFinite(focusPrice)
+    && fetchedAt > 0 && lastQuote && lastQuote.d <= YMD(stamp)
+    && focusPrice.toFixed(2) !== lastQuote.v.toFixed(2);
+  const quoteLabel = fetchError ? '缓存' : '现价';
+  const chartPoints = overlay ? [...series, { v: focusPrice, d: YMD(stamp), kind: 'quote' }] : series;
+  const seriesLabels = chartPoints.map(point => point.kind === 'quote'
+    ? `${quoteLabel} ${point.v.toFixed(2)}` : mdLabel(point.d));
   const seriesGaps = seriesKind === "official" && bf && Array.isArray(bf.gaps)
-    ? series.map((p, i) => (i > 0 && bf.gaps.some((d) => d > series[i - 1].d && d < p.d) ? i : -1)).filter((i) => i > 0)
+    ? chartPoints.map((p, i) => (i > 0 && bf.gaps.some((d) => d > chartPoints[i - 1].d && (d < p.d || (p.kind === 'quote' && d === p.d))) ? i : -1)).filter((i) => i > 0)
     : [];
 
   // 最新官方核价与涨跌语义（同价重复的「不调整」节点不算涨跌）
@@ -1098,33 +1137,22 @@ export default async function (ctx) {
 
   // ── 锁屏 accessory 尺寸（避免返回非法结构）────────────────────
   if (isAccessory) {
-    return {
-      type: "widget", padding: 2, refreshAfter: refreshTime,
-      backgroundColor: { light: "#00000000", dark: "#00000000" },
-      children: [{ type: "text", text: `${FUEL_LABEL} ${fmt(focusPrice)}`, font: { size: 13, weight: "semibold" }, maxLines: 1, minScale: 0.7 }],
-    };
+    const circular = family === 'accessoryCircular';
+    const rectangular = family === 'accessoryRectangular';
+    const note = regionInvalid ? '地区错误' : !hasAnyPrice ? '获取失败' : focusPrice === null ? '暂无报价' : '';
+    const value = note || fmt(focusPrice);
+    const label = FUEL_LABEL + (fetchError && hasCache ? ' 缓' : '');
+    const line = (text,size) => ({type:'text',text,font:{size,weight:'semibold'},maxLines:1,minScale:0.65,textAlign:'center'});
+    return {type:'widget',padding:2,refreshAfter:refreshTime,
+      children:circular ? [line(label,10),line(value,12)] : rectangular ? [line(`${regionName} ${FUEL_LABEL} ${value}`,14),line(timeStr,10)] : [line(`${label} ${value}`,13)]};
   }
 
-  // ════════════════════════════════════════════════════════════
-  // 6. 小号（158/170 等）：标题行整宽撑满 / 2×2 四格按 flex 均分，横向不写死像素
-  //    纵向：padding 9/10 → 标题行 18 + gap 6 + 网格 97 + gap 6 + 底部预测行 13
-  // ════════════════════════════════════════════════════════════
-  // ── v4.7.3 小号重排（按真机截图 photo_FA30FA83 回修）────────────
-  //  上一版把田字格从 46 压到 41 去给底部两行腾地方，真机里四格明显变扁、
-  //  而底部信息块只用了 30，卡片下方却留出一片空白 —— 用户明确要求「为什么缩短田字格」。
-  //  本版：田字格恢复 v4.7.1 的 46pt 格高 / 5pt 行距 / 10pt 标签 / 16pt 价数字，
-  //  底部两行信息块改为「额外区域」= 把 158 剩下的 20pt 用满（不再抢格子的高度）。
-  //  纵向预算（158pt，按含 padding 的边框盒口径）：
-  //    padding 8 + 8 = 16，三子元素两道 gap 4+4 = 8
-  //    标题 17 + 田字格 (46 + 5 + 46) 97 + 底部信息块 20 = 134 → 16 + 8 + 134 = 158 ✓ 正好
-  //  底部信息块 20 = 第 1 行 11（「预测」9pt + 幅度 12.5pt 粗体带色）+ gap 1 + 第 2 行 8（「下轮」7.5pt + 时间 8.5pt）
-  //  四卡统一 font weight=bold、统一字号（同一 priceSize 变量），不做「某一格缩字」。
   if (isSmall) {
-    const GAP = 6, CELL_H = 46, ROW_GAP = 5;
+    const GAP = 5, CELL_H = 41, ROW_GAP = 4;
     const priceSizeS = fitPriceSize(allRows.map((r) => r.price), CARD_INNER_S, 16, 12);
     const cardOpt = { h: CELL_H, labelSize: 10, priceSize: priceSizeS, radius: 10, padding: [2, 2, 2, 2], gap: 1 };
     const gridRow = (a, b) => ROW([fuelCard(a, cardOpt), fuelCard(b, cardOpt)], { gap: GAP, h: CELL_H, align: "center" });
-    const FOOT_L1 = 11, FOOT_GAP = 1, FOOT_L2 = 8, FOOT_H = 20;
+    const FOOT_L1 = 15, FOOT_GAP = 1, FOOT_L2 = 11, FOOT_H = 27;
     const footRow = (children, h) => ROW([
       { type: "spacer" },
       ROW(children, { gap: 3, align: "center", h }),
@@ -1142,12 +1170,11 @@ export default async function (ctx) {
     ], { h: FOOT_H, gap: FOOT_GAP, align: "center" });
     return {
       type: "widget",
-      padding: [8, 10, 8, 10], gap: 4, backgroundColor, refreshAfter: refreshTime,
+      padding: [6, 8, 6, 8], gap: 3, backgroundColor, refreshAfter: refreshTime,
       children: [
         headerNode({
           h: 17, icon: 12.5, title: 12.5, time: 9.5, clock: 9, gap: 3,
-          text: `${regionName || "全国"}油价`,
-          timeText: `${timeStr}${hasCache && fetchError ? " · 缓存" : ""}`,
+          text: `${regionName || cnCity || cnProv || '地区'}${reference ? '参考' : '油价'}`, timeText: timeStr,
         }),
         hasAnyPrice
           ? COL([
@@ -1195,19 +1222,11 @@ export default async function (ctx) {
     const BODY_GAP_M = 4;
     const CHART_H_M = 66;
     const BODY_H_M = CARD_H_M + BODY_GAP_M + CHART_H_M;   // 116
-    // 折线图（v4.7.4 回滚到 v4.7.1 的确定宽度方案）：
-    //  v4.7.2 用 `flex:1 + resizeMode:'cover'` 让 image 去争抢整条行宽，真机表现为图按名义宽
-    //  240pt 撑开左栏，在放大模式（系统字体放大、可用宽度变窄）下越过竖分隔线压进右栏
-    //  （截图 photo_6D235B3A 证据）。现改回「固定 205pt 名义宽 + 两侧无长度弹性 spacer」：
-    //  框宽恒为 205pt，剩余空间被左右两个 spacer 等分 → 永远居中，宽度与机型/放大模式无关。
-    //  尺寸校验：最窄机型（像素宽 338）左栏约 216pt（338 − 左右 padding 20 − 竖线 1 − 两侧 gap 12
-    //  − 右栏 ≈ 89），205pt 居中后每侧余 5.5pt，仍留安全余量；right 栏 flex 3:1 不变。
-    //  曲线/字号不受影响（chartSVG 未改），只是不再横向拉伸。
     const chartNodeM = SHOW_TREND && series.length >= 1
       ? ROW([{ type: "spacer" }, {
           type: "image",
-          src: chartSVG(series, { w: 205, h: CHART_H_M, gaps: seriesGaps, labels: seriesLabels }),
-          resizable: true, height: CHART_H_M,
+          src: chartSVG(chartPoints, { w: 190, h: CHART_H_M, gaps: seriesGaps, labels: seriesLabels }),
+          resizable: true, width: 190, resizeMode:'contain', height: CHART_H_M,
         }, { type: "spacer" }], { gap: 0, h: CHART_H_M, align: "center" })
       : COL([
           { type: "spacer" },
@@ -1242,7 +1261,7 @@ export default async function (ctx) {
   //    纵向：padding [10,12,8,12]；24+6+78+6+126+6+12+6+1+6+58 = 329（余量给不同机型）
   // ════════════════════════════════════════════════════════════
   const padL = [10, 12, 8, 12];
-  const CARD_GAP_L = 6, CARD_H_L = 78;
+  const CARD_GAP_L = isXL ? 12 : 6, CARD_H_L = isXL ? 84 : 78;
   // 大号卡内宽度 ~70pt（329pt 机型）：26pt 粗体「10.39」≈ 76pt 放不下，同样按最宽价反推
   const priceSizeL = fitPriceSize(mlRows.map((r) => r.price), CARD_INNER_L, 26, 18);
   const CHART_H_L = 126;
@@ -1251,7 +1270,7 @@ export default async function (ctx) {
   const chartNodeL = SHOW_TREND && series.length >= 1
     ? ROW([{ type: "spacer" }, {
         type: "image",
-        src: chartSVG(series, { w: 314, h: CHART_H_L, gaps: seriesGaps, labels: seriesLabels }),
+        src: chartSVG(chartPoints, { w: isXL ? 560 : 296, h: CHART_H_L, gaps: seriesGaps, labels: seriesLabels }),
         resizable: true, height: CHART_H_L,
       }, { type: "spacer" }], { gap: 0, h: CHART_H_L, align: "center" })
     : COL([
@@ -1261,7 +1280,9 @@ export default async function (ctx) {
         { type: "spacer" },
       ], { h: CHART_H_L, gap: 3, align: "center", bg: COLORS.card, radius: 12 });
   // 图注：一行讲清「哪个油品 / 最近一轮何时生效 / 较上轮多少」，来源与核对明细见 README
-  const capTextL = seriesKind === "official"
+  const capTextL = overlay
+    ? `${FUEL_LABEL} ${regionName}${quoteLabel} ${focusPrice.toFixed(2)} · ${bf.name}核价 ${bfLatest.v.toFixed(2)}（${bfDateLabel}）`
+    : seriesKind === "official"
     ? `${FUEL_LABEL} 官方核价 · ${bf.name} · ${bfDateLabel} 生效 · 最新 ${bfLatest ? bfLatest.v.toFixed(2) : "--"} · ${series.length < 2 ? "仅 1 轮" : bfDeltaTxt}${bfStale ? " · 缓存" : ""}`
     : `本地快照走势 · ${series.length} 个真实节点 · 官方源暂不可用`;
   const capNodeL = SHOW_TREND && series.length >= 1
@@ -1307,7 +1328,7 @@ export default async function (ctx) {
                   { type: "text", text: `${focusRow.label}加满 ${liters}L`, flex: 1, font: { size: 10 }, textColor: COLORS.secondary, maxLines: 1, minScale: 0.8 },
                 ], { gap: 3, align: "center" }),
                 fitText({ text: fillCost !== null ? `¥${fillCost.toFixed(2)}` : "暂无数据", font: { size: 20, weight: "bold" }, textColor: COLORS.primary, maxLines: 1, minScale: 0.6 }),
-                fitText({ text: focusPrice !== null ? `单价 ${focusPrice.toFixed(2)} 元/升 · 现价 汽油价格网` : "单价暂无数据", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.7 }),
+                fitText({ text: focusPrice !== null ? `单价 ${focusPrice.toFixed(2)} 元/升 · ${reference ? 'BesFuel 参考' : fetchError ? '缓存' : '汽油价格网'}` : "单价暂无数据", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.7 }),
               ], { gap: 2, align: "start", flex: 1 }),
             ], { gap: 10, h: 58, align: "center" }),
           ], { gap: 6, align: "center" })
