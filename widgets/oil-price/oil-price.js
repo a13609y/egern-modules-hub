@@ -1,5 +1,5 @@
 /**
- * 全国实时油价 v4.9.1
+ * 全国实时油价 v4.9.2
  *
  * 现价源：http://m.qiyoujiage.com/（省份 / 城市页面）
  * 历史源：BesFuel（https://github.com/BensonLaur/BesFuel）已核实的发改委调价历史（元/升，真实节点）
@@ -68,8 +68,9 @@ export default async function (ctx) {
   // ════════════════════════════════════════════════════════════
   // 1. 参数解析（地区 / 趋势 / 刷新间隔 / 油品 / 升数）
   // ════════════════════════════════════════════════════════════
+  const env = ctx.env || {};
   const rawRegion = String(
-    ctx.env.region ?? ctx.env.REGION ?? ctx.env.city ?? ctx.env.CITY ?? ""
+    env.region ?? env.REGION ?? env.city ?? env.CITY ?? ""
   ).trim();
 
   const PROV = {
@@ -275,17 +276,18 @@ export default async function (ctx) {
   }
 
   // 默认打开：未配置（undefined）、空串（模块模板未填）都按 true 处理，只有显式 false/0/no/off 才关
-  const trendRaw = String(ctx.env.SHOW_TREND ?? "true").trim().toLowerCase();
+  const trendRaw = String(env.SHOW_TREND ?? "true").trim().toLowerCase();
   const SHOW_TREND = !["false", "0", "no", "off", "hide", "隐藏"].includes(trendRaw);
 
-  const fuelRaw = String(ctx.env.FUEL ?? "95").trim().toLowerCase();
+  const fuelRaw = String(env.FUEL ?? "95").trim().toLowerCase();
   const FUEL_KEY = /98/.test(fuelRaw) ? "p98"
     : /92/.test(fuelRaw) ? "p92"
     : /(柴油|0号|diesel)/.test(fuelRaw) ? "diesel"
     : "p95";
   const FUEL_LABEL = { p92: "92号", p95: "95号", p98: "98号", diesel: "柴油" }[FUEL_KEY];
 
-  let liters = parseFloat(String(ctx.env.FULL_LITERS ?? "50"));
+  const amount = String(env.FULL_LITERS ?? '50').trim();
+  let liters = /^\d+(?:\.\d{1,2})?$/.test(amount) ? Number(amount) : 50;
   if (!isFinite(liters) || liters <= 0 || liters > 200) liters = 50;
 
   const family = String(ctx.widgetFamily ?? "systemMedium");
@@ -312,7 +314,7 @@ export default async function (ctx) {
   const beijing = ms => new Date(ms + 28800000);
   const now = beijing(start);
   const isXL = family.startsWith('systemExtraLarge');
-  let refreshHours = parseFloat(String(ctx.env.REFRESH_HOURS ?? "6"));
+  let refreshHours = parseFloat(String(env.REFRESH_HOURS ?? "6"));
   if (!isFinite(refreshHours) || refreshHours < 1 || refreshHours > 24) refreshHours = 6;
 
   // ════════════════════════════════════════════════════════════
@@ -502,8 +504,8 @@ export default async function (ctx) {
   //     三尺寸共用同一 storage 键（缓存 + 预算）；读不到预算即故障关闭（不发请求，只用缓存）。
   // ════════════════════════════════════════════════════════════
   const FC_URL = "https://v1.apizero.cn/api/oil-price";
-  const FC_ON = !["false", "0", "no", "off", "hide", "隐藏"].includes(String(ctx.env.FORECAST ?? "true").trim().toLowerCase());
-  const OIL_KEY = String(ctx.env.OIL_API_KEY ?? "").trim();   // 只放本机 Egern 参数：不打印、不落盘、不进仓库
+  const FC_ON = !["false", "0", "no", "off", "hide", "隐藏"].includes(String(env.FORECAST ?? "true").trim().toLowerCase());
+  const OIL_KEY = String(env.OIL_API_KEY ?? "").trim();   // 只放本机 Egern 参数：不打印、不落盘、不进仓库
   const FC_BUDGET = "oilprice_fc_budget_v1";                  // 三尺寸共享的请求预算（北京时间日界）
   const FC_DATA = `oilprice_fc_v1_${cnProv || "none"}`;       // 三尺寸共享的预测缓存
   const bjDay = (ms) => { const d = new Date(ms + 8 * 3600 * 1000); return `${d.getUTCFullYear()}-${PAD2(d.getUTCMonth() + 1)}-${PAD2(d.getUTCDate())}`; };
@@ -650,9 +652,12 @@ export default async function (ctx) {
   function fcNextDate(txt, base) {
     const m = String(txt ?? "").match(/(\d{1,2})月(\d{1,2})日/);
     if (!m) return null;
-    const d = new Date(Date.UTC(base.getUTCFullYear(), +m[1] - 1, +m[2]));
-    if (d.getTime() < base.getTime() - 30 * 86400000) d.setUTCFullYear(base.getUTCFullYear() + 1);   // 跨年提示
-    return isNaN(d.getTime()) ? null : d;
+    const explicit = String(txt).match(/(\d{4})年/);
+    const rollover = base.getUTCMonth() === 11 && +m[1] === 1;
+    const year = explicit ? +explicit[1] : base.getUTCFullYear() + Number(rollover);
+    const date = new Date(Date.UTC(year, +m[1]-1, +m[2]));
+    if (date.getUTCMonth() !== +m[1]-1 || date.getUTCDate() !== +m[2]) return null;
+    return date;
   }
 
   let fcData = null, fcState = "", fcNote = "";
@@ -688,7 +693,7 @@ export default async function (ctx) {
     } else {
       let resp = null, body = null, status = 0;
       try {
-        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.1" };
+        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.2" };
         if (OIL_KEY) headers.authorization = `Bearer ${OIL_KEY}`;
         const result = await bounded(async timeout => {
           const response = await ctx.http.post(FC_URL, { headers, body:{province:cnProv}, timeout });
@@ -754,8 +759,12 @@ export default async function (ctx) {
   // 涨跌预测只认：文档 forecast + 未来预测窗口 + 15 天内缓存。三者缺一 → 暂无预测
   const FC_FRESH_MS = 15 * 86400000;
   const fcNextD = fcData && /^\d{4}-\d{2}-\d{2}$/.test(fcData.nextDate || "") ? new Date(`${fcData.nextDate}T00:00:00Z`) : null;
-  const fcWindowOk = !!(fcNextD && !isNaN(fcNextD.getTime()) && fcNextD.getTime() >= today0.getTime());
-  const fcValid = !!(fcData && fcData.fc && fcWindowOk && (Date.now() - (fcData.fetchedAt || 0)) <= FC_FRESH_MS);
+  const fcAge = Date.now() - fcData?.fetchedAt;
+  const fcWindowOk = !!(fcNextD && fcAge >= 0 && fcAge <= FC_FRESH_MS
+    && fcNextD.getTime() >= today0.getTime()
+    && fcNextD.getTime() <= today0.getTime() + 45 * 86400000
+    && YMD(fcNextD) === fcData.nextDate);
+  const fcValid = !!(fcData?.fc && fcWindowOk);
   const fcArrow = !fcValid ? "" : fcData.fc.dir === "up" ? "↑" : fcData.fc.dir === "down" ? "↓" : "→";
   const fcEst = !!(fcValid && fcData.fc.est);                 // 吨价换算来的估算值 → 前面加「约」
   const fcAmt = fcValid ? (fcData.fc.dir === "flat" ? "搁浅" : `${fcArrow}${fcEst ? "约" : ""}${fcData.fc.amt}`) : "";
@@ -852,7 +861,7 @@ export default async function (ctx) {
   const side = small ? 12 : 17;
   const area = regionInvalid ? '地区错误' : regionName || cnCity || cnProv;
   const head = small ? 22 : large ? 32 : 25;
-  text(side,head,area+(reference?'参考价':'油价'),small?13:large?18:15,ink,700,'start',small?78:width-175);
+  text(side,head,regionInvalid ? '地区参数错误' : area+(reference?'参考价':'油价'),small?13:large?18:15,ink,700,'start',small?78:width-175);
   text(width-side,head,small?timeStr:`元/升   ·   ${timeStr}`,small?10:12,muted,500,'end',small?53:155);
   const step = (width-2*(side-3))/(small?2:4);
   const top = small ? 30 : large ? 48 : 35;
