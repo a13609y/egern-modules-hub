@@ -11,7 +11,7 @@
   1.   bypass_tunnel_proxy  连接层豁免：绕过隧道 HTTP 代理、改走虚拟接口。组播 / 广播 /
                             本地域名只能走这一层。**静态**（不常变）。
   1.5  rules                私有网段：进入 Egern 的私有单播地址 REJECT-NO-DROP 快速失败；
-                            私有地址的 80/8080 端口、127.0.0.0/8、::1/128、
+                            IPv4 私有地址的 TCP 80/8080 端口、127.0.0.0/8、::1/128、
                             TAILSCALE_CIDR / TAILSCALE6_CIDR 直连。**静态**。
   2.   real_ip_domains      仍走隧道，但不用 Fake IP，Egern 会真的去上游解析并返回真实 IP。
                             **自动跟随上游**：每天从 GitHub 聚合并重生成。
@@ -31,6 +31,7 @@
   python3 sync.py --dry-run   # 只打印，不落盘
 """
 import argparse
+import yaml
 import re
 import sys
 import time
@@ -158,7 +159,25 @@ def acceptable(d: str) -> bool:
     return True
 
 
+CORE = {
+    "*.local", "*.lan", "*.home.arpa", "*.localhost", "captive.apple.com",
+    "time.apple.com", "*.push.apple.com", "stun.l.google.com", "*.pool.ntp.org",
+}
+
+
 def parse_blocks(text: str):
+    try:
+        document = yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
+    except (yaml.YAMLError, RecursionError):
+        document = None
+    if isinstance(document, dict):
+        domains = document.get("real_ip_domains")
+        if isinstance(domains, list):
+            return [clean(item) for item in domains if isinstance(item, str)]
+    return parse_text(text)
+
+
+def parse_text(text: str):
     """抓 real_ip_domains / always-real-ip 的取值（YAML 列表 / 行内 flow / '=' 赋值）。"""
     out = []
     lines = text.splitlines()
@@ -172,7 +191,7 @@ def parse_blocks(text: str):
         if not m:
             continue
         indent = len(m.group(1))
-        rest = m.group(4).strip()
+        rest = re.split(r"(?:^|\s)#", m.group(4).strip())[0].strip()
         if rest.startswith("["):           # 行内 flow 列表
             body, j = rest, i + 1
             while "]" not in body and j < len(lines):
@@ -187,7 +206,7 @@ def parse_blocks(text: str):
         j = i + 1
         while j < len(lines):
             ln = lines[j]
-            if not ln.strip():
+            if not ln.strip() or ln.lstrip().startswith("#"):
                 j += 1
                 continue
             ind = len(ln) - len(ln.lstrip())
@@ -224,7 +243,7 @@ def fetch(url: str, retries: int = 1) -> str:
 
 def collect():
     found = {}
-    ok_sources = 0
+    downloaded = ok_sources = 0
     sources = EGERN_SOURCES + SURGE_SOURCES
     for repo, branch, path in sources:
         url = (RAW % (repo, branch)) + "/" + quote(path, safe="/")
@@ -232,11 +251,16 @@ def collect():
         time.sleep(0.3)
         if not text:
             continue
-        ok_sources += 1
-        got = [d for d in parse_blocks(text) if acceptable(d)]
+        downloaded += 1
+        got = {domain for domain in parse_blocks(text) if acceptable(domain)}
+        if got:
+            ok_sources += 1
         for d in got:
             found.setdefault(d, set()).add(repo)
         print(f"   {repo}: {len(got)}")
+    print(f"下载 {downloaded}/{len(sources)}，有效 {ok_sources}/{len(sources)}")
+    for domain in CORE:
+        found.setdefault(domain, set()).add("core")
     return found, ok_sources, len(sources)
 
 
@@ -245,11 +269,22 @@ def validate(found, ok_sources, total_sources):
     broad = [d for d in found if d.startswith("*.") and len(d[2:].split(".")) <= 2]
     problems = []
     if ok_sources < 15:
-        problems.append(f"成功拉取的上游只有 {ok_sources}/{total_sources}")
-    if not 100 <= len(found) <= 220:
+        problems.append(f"有效上游只有 {ok_sources}/{total_sources}")
+    if not 120 <= len(found) <= 220:
         problems.append(f"real_ip_domains 条数异常：{len(found)}")
     if len(broad) > 52:
         problems.append(f"宽泛通配条目异常：{len(broad)}")
+    if OUT.exists():
+        previous = yaml.safe_load(OUT.read_text(encoding="utf-8"))["real_ip_domains"]
+        if not isinstance(previous, list) or not previous:
+            raise SystemExit("旧名单异常，停止同步")
+        old = set(previous)
+        added = set(found) - old
+        removed = old - set(found)
+        print("新增：", sorted(added), "删除：", sorted(removed))
+        if (len(removed) > len(old) * 0.15 or len(added) > len(old) * 0.25
+                or len(added | removed) > len(old) * 0.30):
+            problems.append("域名变化超限，请人工检查")
     if problems:
         raise SystemExit("拒绝写入：" + "；".join(problems))
 
@@ -300,7 +335,7 @@ PRIVATE_RULES = """# ===========================================================
 # 前提：主配置不要同时开启 include_all_networks + include_local_networks。
 # no_resolve: true 表示只匹配已解析 IP，不为域名流量触发 DNS 解析。
 # 私有网段同时在 bypass_tunnel_proxy 里，但仍会进入这里匹配规则。
-# 私有地址的 80 / 8080 单独放行，其余端口快速拒绝（SDK 探活多为 HTTPS/UDP）。
+# IPv4 私有地址的 TCP 80 / 8080 单独放行，其余端口快速拒绝（SDK 探活多为 HTTPS/UDP）。
 # ============================================================
 rules:
   - ip_cidr:
@@ -320,6 +355,8 @@ rules:
             no_resolve: true
         - dest_port:
             match: "80,8080"
+        - protocol:
+            match: tcp
       policy: DIRECT
   - and:
       match:
@@ -328,6 +365,8 @@ rules:
             no_resolve: true
         - dest_port:
             match: "80,8080"
+        - protocol:
+            match: tcp
       policy: DIRECT
   - and:
       match:
@@ -336,6 +375,8 @@ rules:
             no_resolve: true
         - dest_port:
             match: "80,8080"
+        - protocol:
+            match: tcp
       policy: DIRECT
   - and:
       match:
@@ -344,6 +385,8 @@ rules:
             no_resolve: true
         - dest_port:
             match: "80,8080"
+        - protocol:
+            match: tcp
       policy: DIRECT
   - ip_cidr:
       match: 10.0.0.0/8
@@ -492,7 +535,7 @@ def main():
     found, ok_sources, total_sources = collect()
     validate(found, ok_sources, total_sources)
     content = build(found)
-    print(f"上游成功 {ok_sources}/{total_sources}；去重后 real_ip_domains {len(found)} 条")
+    print(f"有效来源 {ok_sources}/{total_sources}；去重后 real_ip_domains {len(found)} 条")
 
     if args.dry_run:
         print(content)

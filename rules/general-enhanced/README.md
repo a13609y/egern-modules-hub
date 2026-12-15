@@ -5,7 +5,7 @@
 | 段 | 作用 | 维护方式 |
 | --- | --- | --- |
 | `bypass_tunnel_proxy` | 连接层豁免：私有网段、链路本地、组播 / 广播、本地域名、门户检测域名、直连更稳的国内 App —— 绕过隧道 HTTP 代理、改走虚拟接口 | 静态 |
-| `rules`（1.5 段） | 私有网段：进入 Egern 的私有单播地址 `REJECT-NO-DROP` 快速失败；私有地址的 `80/8080` 端口与 `127/8`、`TAILSCALE_CIDR` 直连；IP 规则均 `no_resolve: true` | 静态 |
+| `rules`（1.5 段） | 私有网段：进入 Egern 的私有单播地址 `REJECT-NO-DROP` 快速失败；IPv4 私有地址的 TCP `80/8080` 端口与 `127/8`、`TAILSCALE_CIDR` 直连；IP 规则均 `no_resolve: true` | 静态 |
 | `real_ip_domains` | 仍走隧道，但**不用 Fake IP**，Egern 真的去上游解析并返回真实 IP —— 门户检测、STUN、主机联机、NTP、推送、NAS、音乐/影音版权 | **每天跟随 GitHub 上游自动聚合** |
 | `mitm.hostnames.excludes` | 只声明「这些域名即使命中 MITM 也不解密」：证书钉扎的 App 与系统关键服务 | 静态 |
 
@@ -58,7 +58,7 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 | --- | --- | --- |
 | `{{{TAILSCALE_CIDR}}}` | `DIRECT` | Tailscale / ZeroTier，默认 `0.0.0.0/32` 不匹配任何地址 |
 | `127.0.0.0/8` | `DIRECT` | 本机回环 |
-| 同上四段（`10/8`、`172.16/12`、`192.168/16`、`169.254/16`）**且 `dest_port` 为 `80/8080`** | `DIRECT` | 上级路由 / NAS / 打印机的网页管理页，用 `and` 规则单独放行（排在拒绝规则前面） |
+| 同上四段（`10/8`、`172.16/12`、`192.168/16`、`169.254/16`）**且 `protocol` 为 `tcp`、`dest_port` 为 `80/8080`** | `DIRECT` | 上级路由 / NAS / 打印机的网页管理页，用 `and` 规则单独放行（排在拒绝规则前面） |
 | `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`169.254.0.0/16` | `REJECT-NO-DROP` | 非当前局域网的私有单播，快速失败 |
 | `::1/128` | `DIRECT` | 本机回环 |
 | `{{{TAILSCALE6_CIDR}}}` | `DIRECT` | Tailscale IPv6，默认 `::/128` 不匹配任何地址 |
@@ -72,7 +72,7 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 
 如果还有**非 80/8080 端口**的本地服务打不开（例如只走 HTTPS 443 的路由器面板），才考虑加 `ssid` / `bssid` 例外：只在自己家的 Wi-Fi 下放行私有地址。
 
-这 14 条规则在实机上是生效的（分析页能看到 `192.168.x:80` 走 `DIRECT`、`:443` 走 `REJECT-NO-DROP`），模块 `rules` 与主配置的先后顺序不需要再手动调整。
+旧版规则曾在实机上生效（分析页能看到 `192.168.x:80` 走 `DIRECT`、`:443` 走 `REJECT-NO-DROP`），新版增加 TCP 条件，需在设备分析页复核。
 
 ### 2. real_ip_domains（走隧道，但用真实 IP）
 
@@ -110,6 +110,8 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 - Egern 配置的 `real_ip_domains`：fmz200/wool_scripts、MeALiYeYe/ProxyConfigFiles、lainbo/gists-hub、oceanxux、kanwox、ifflagged/Romeo & Miami、Raphael689/RW、linchao10058、Jard1n、ZLam、Teakowa、JoySky、byyoshen、yssqtao、Matrix-CN、CaoXiaoMann、IvanSolis1989、axtyet/Luminous
 - Surge 的 `always-real-ip`（语义等价）：VirgilClyne/GetSomeFries、canff/surge
 
+同步要求至少 15 份有效来源，保留 CORE 中的 9 个域名。相对旧版删除超过 15%、新增超过 25% 或总变化超过 30% 时停止写入。最终名单须为 120–220 条。
+
 自动剔除：银行/运营商/支付、`*.cn` `*.apple.com` 这类超宽泛条目、上游手滑拼出来的脏条目（`*.a.com*.b.net`）、纯 IP 与 CIDR、模板残留。
 
 ## 手工改吗
@@ -120,6 +122,8 @@ Fake IP 只解决「域名怎么解析」，管不了组播、广播、私有网
 ## 本地运行
 
 ```bash
+python3 -m pip install PyYAML==6.0.2
+python3 test_sync.py
 python3 sync.py             # 拉上游 → 重写 general-enhanced.yaml
 python3 sync.py --check     # 有变化 exit 1（CI 用）
 python3 sync.py --dry-run   # 只打印，不落盘

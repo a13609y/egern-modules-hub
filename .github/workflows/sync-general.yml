@@ -25,6 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - run: python3 -m pip install PyYAML==6.0.2
+      - run: python3 rules/general-enhanced/test_sync.py
       - name: 拉上游 → 重生成模块
         run: python3 rules/general-enhanced/sync.py
 
@@ -82,6 +84,7 @@ jobs:
               conds = a.get('match') or []
               cidrs = [c['ip_cidr']['match'] for c in conds if 'ip_cidr' in c]
               ports = [c['dest_port']['match'] for c in conds if 'dest_port' in c]
+              assert [item['protocol']['match'] for item in conds if 'protocol' in item] == ['tcp']
               assert cidrs and ports, 'and 规则结构不对（需要 ip_cidr + dest_port）'
               assert a.get('policy') == 'DIRECT', f'{cidrs} 的网页端口例外应为 DIRECT'
               assert ports == ['80,8080'], f'网页端口例外只开 80,8080，实际 {ports}'
