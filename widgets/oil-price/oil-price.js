@@ -1,5 +1,5 @@
 /**
- * 全国实时油价 v4.8.1
+ * 全国实时油价 v4.9.1
  *
  * 现价源：http://m.qiyoujiage.com/（省份 / 城市页面）
  * 历史源：BesFuel（https://github.com/BensonLaur/BesFuel）已核实的发改委调价历史（元/升，真实节点）
@@ -62,127 +62,6 @@ function b64(str) {
     out += b3 === undefined ? "=" : C[b3 & 63];
   }
   return out;
-}
-
-/**
- * 官方核价历史走势图（纯字符串 SVG，无外部资源，最多渲染最近 10 个真实节点）。
- * 语义对齐 BesFuel：横轴 = 真实「价格执行/公告日期」，纵轴 = 元/升；相邻真实节点之间用普通直线连接，
- * 直线只表示两次真实调价之间的价差趋势（不是逐日价格，也不插入虚构调价）；浅橙渐变面积仅作视觉填充；
- * 历史缺口处断线（不跨缺口连线、不填充缺口），官方「不作调整」为空心节点；
- * 末点用绿色大圆强调，不写价格标签（参考图无末点价签，避免压线/压节点）。
- * points: [{ v:number, d:"YYYY-MM-DD", kind:"price"|"unchanged" }]
- * opt: { w, h, gaps:number[](断线起点索引，基于传入的完整序列), labels:string[](与 points 等长) }
- */
-function chartSVG(points, opt) {
-  const W = Math.max(120, Math.round(opt.w));
-  const H = Math.max(46, Math.round(opt.h));
-  const MAXP = 10;
-  const srcN = points.length;
-  const cut = srcN > MAXP ? srcN - MAXP : 0;   // 只截取最近 10 个真实节点，不改写时间/价格
-  const pts = cut ? points.slice(cut) : points;
-  const n = pts.length;
-  const vals = pts.map((p) => p.v);
-  const padL = Math.round(Math.min(30, Math.max(25, W * 0.12)));
-  const padR = 11, padT = 10, padB = 16;
-  const iw = Math.max(20, W - padL - padR);
-  const ih = Math.max(16, H - padT - padB);
-  const yBase = padT + ih;
-  const dmin = Math.min(...vals), dmax = Math.max(...vals);
-  const span = dmax - dmin;
-  let lo, hi;
-  if (!(span > 0.02)) { lo = dmin - 0.05; hi = dmax + 0.05; }
-  else { lo = dmin - span * 0.22; hi = dmax + span * 0.22; }
-  const X = (i) => (n === 1 ? padL + iw / 2 : padL + (iw * i) / (n - 1));
-  const Y = (v) => padT + ih * (1 - (v - lo) / (hi - lo));
-  const LINE = "#FF9F0A", GREEN = "#34C759", GRID = "#8E8E93", TXT = "#8E8E93";
-  const gaps = (Array.isArray(opt.gaps) ? opt.gaps : []).map((i) => i - cut).filter((i) => i > 0 && i < n);
-  let s = `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}' preserveAspectRatio='none'>`;
-  s += "<defs><linearGradient id='fillg' x1='0' y1='0' x2='0' y2='1'>" +
-    `<stop offset='0' stop-color='${LINE}' stop-opacity='0.34'/>` +
-    `<stop offset='0.7' stop-color='${LINE}' stop-opacity='0.11'/>` +
-    `<stop offset='1' stop-color='${LINE}' stop-opacity='0.02'/></linearGradient></defs>`;
-
-  // Y 轴刻度：只刻真实价格（最大 / 中值 / 最小），不虚构数值；文字夹在画布内不切边
-  const ticks = (dmax - dmin) < 0.005 ? [dmax] : H >= 56 ? [dmax, (dmax + dmin) / 2, dmin] : [dmax, dmin];
-  ticks.forEach((v) => {
-    const y = +Y(v).toFixed(1);
-    if (y > padT + 0.5 && y < yBase - 0.5) {
-      s += `<line x1='${padL}' y1='${y}' x2='${W - padR}' y2='${y}' stroke='${GRID}' stroke-opacity='0.20' stroke-width='0.7' stroke-dasharray='2 3'/>`;
-    }
-    const ty = Math.min(yBase - 1, Math.max(padT + 6, y + 2.4)).toFixed(1);
-    s += `<text x='${padL - 4}' y='${ty}' font-size='7' fill='${TXT}' text-anchor='end'>${v.toFixed(2)}</text>`;
-  });
-  // 大图加淡淡竖网格（每个真实节点一条），小图省略以免显脏
-  if (H >= 90) {
-    for (let i = 0; i < n; i++) {
-      s += `<line x1='${X(i).toFixed(1)}' y1='${padT}' x2='${X(i).toFixed(1)}' y2='${yBase}' stroke='${GRID}' stroke-opacity='0.10' stroke-width='0.6'/>`;
-    }
-  }
-
-  // 缺口分段：每段是一串连续的真实节点，段与段之间不连线、不填充
-  const runs = [];
-  let cur = [];
-  for (let i = 0; i < n; i++) {
-    const p = { x: +X(i).toFixed(1), y: +Y(vals[i]).toFixed(1) };
-    if (i === 0 || gaps.includes(i) || pts[i].kind === 'quote') { if (cur.length) runs.push(cur); cur = [p]; }
-    else cur.push(p);
-  }
-  if (cur.length) runs.push(cur);
-
-  // 浅橙渐变面积：只在有 ≥2 个连续节点的段内封闭到基线
-  let fd = "";
-  for (const r of runs) {
-    if (r.length < 2) continue;
-    fd += `M${r[0].x.toFixed(1)} ${yBase.toFixed(1)} ` +
-      r.map((p) => `L${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ") +
-      ` L${r[r.length - 1].x.toFixed(1)} ${yBase.toFixed(1)} Z `;
-  }
-  if (fd) s += `<path d='${fd.trim()}' fill='url(#fillg)' stroke='none'/>`;
-
-  // 普通折线（直线连接真实节点）；缺口处 M 重新起笔
-  let ld = "";
-  for (const r of runs) {
-    ld += `M${r[0].x.toFixed(1)} ${r[0].y.toFixed(1)} ` +
-      r.slice(1).map((p) => `L${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ") + " ";
-  }
-  if (ld) s += `<path d='${ld.trim()}' fill='none' stroke='${LINE}' stroke-width='${H >= 90 ? 2.2 : 1.9}' stroke-linejoin='round' stroke-linecap='round'/>`;
-
-  // 节点圆点：普通实心橙、官方「不作调整」空心；末点最后画绿色大圆（强调，不写价签）
-  const rBase = H >= 90 ? 3 : 2.3;
-  for (let i = 0; i < n - 1; i++) {
-    const x = X(i).toFixed(1), y = Y(vals[i]).toFixed(1);
-    if (pts[i].kind === "unchanged") s += `<circle cx='${x}' cy='${y}' r='${rBase}' fill='none' stroke='${LINE}' stroke-width='1.2'/>`;
-    else s += `<circle cx='${x}' cy='${y}' r='${rBase}' fill='${LINE}'/>`;
-  }
-  const lx = X(n - 1).toFixed(1), ly = Y(vals[n - 1]).toFixed(1);
-  const rLast = H >= 90 ? 5 : 4.2;
-  if (pts[n - 1].kind === 'quote') {
-    if (!gaps.includes(n - 1)) s += `<line x1='${X(n-2)}' y1='${Y(vals[n-2])}' x2='${lx}' y2='${ly}' stroke='#007AFF' stroke-width='1.5' stroke-dasharray='3 2'/>`;
-    s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='#007AFF'/>`;
-  } else if (pts[n - 1].kind === "unchanged") s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='none' stroke='${GREEN}' stroke-width='2'/>`;
-  else s += `<circle cx='${lx}' cy='${ly}' r='${rLast}' fill='${GREEN}'/>`;
-
-  // 横轴：首 / 中 / 尾真实日期（M/D），先量宽再决定是否画中间标签，保证不切边、不互相遮挡
-  if (opt.labels && opt.labels.length === srcN) {
-    const lfs = 7;
-    const lw = (t) => String(t).length * lfs * 0.58;
-    const first = opt.labels[cut], lastL = opt.labels[srcN - 1];
-    if (n === 1) {
-      s += `<text x='${(padL + (W - padR)) / 2}' y='${H - 3}' font-size='${lfs}' fill='${TXT}' text-anchor='middle'>${lastL}</text>`;
-    } else {
-      s += `<text x='${padL}' y='${H - 3}' font-size='${lfs}' fill='${TXT}' text-anchor='start'>${first}</text>`;
-      s += `<text x='${W - padR}' y='${H - 3}' font-size='${lfs}' fill='${TXT}' text-anchor='end'>${lastL}</text>`;
-    }
-    if (n >= 4) {
-      const mt = opt.labels[cut + Math.floor((n - 1) / 2)];
-      const mx = (padL + (W - padR)) / 2;
-      if (mx - lw(mt) / 2 > padL + lw(first) + 3 && mx + lw(mt) / 2 < W - padR - lw(lastL) - 3) {
-        s += `<text x='${mx.toFixed(1)}' y='${H - 3}' font-size='${lfs}' fill='${TXT}' text-anchor='middle'>${mt}</text>`;
-      }
-    }
-  }
-  s += "</svg>";
-  return "data:image/svg+xml;base64," + b64(s);
 }
 
 export default async function (ctx) {
@@ -809,7 +688,7 @@ export default async function (ctx) {
     } else {
       let resp = null, body = null, status = 0;
       try {
-        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.8.1" };
+        const headers = { "content-type": "application/json", accept: "application/json", "user-agent": "EgernOilWidget/4.9.1" };
         if (OIL_KEY) headers.authorization = `Bearer ${OIL_KEY}`;
         const result = await bounded(async timeout => {
           const response = await ctx.http.post(FC_URL, { headers, body:{province:cnProv}, timeout });
@@ -943,196 +822,7 @@ export default async function (ctx) {
   const seriesGaps = seriesKind === "official" && bf && Array.isArray(bf.gaps)
     ? chartPoints.map((p, i) => (i > 0 && bf.gaps.some((d) => d > chartPoints[i - 1].d && (d < p.d || (p.kind === 'quote' && d === p.d))) ? i : -1)).filter((i) => i > 0)
     : [];
-
-  // 最新官方核价与涨跌语义（同价重复的「不调整」节点不算涨跌）
-  const bfGradeMissing = !!(bf && bf.grades && !bf.grades[BF_GRADE[FUEL_KEY]]);
-  if (bfGradeMissing && !series.length) bfReason = "grade";
   const bfLatest = seriesKind === "official" ? series[series.length - 1] : null;
-  const bfPrev = bfLatest ? [...series].reverse().find((p) => Math.abs(p.v - bfLatest.v) >= 0.005) : null;
-  const bfDelta = bfLatest ? (bfLatest.kind === "unchanged" ? 0 : bfPrev ? bfLatest.v - bfPrev.v : 0) : null;
-  const bfArrow = bfDelta === null ? "" : bfDelta > 0.004 ? "↑" : bfDelta < -0.004 ? "↓" : "→";
-  const bfDateLabel = bfLatest ? `${+bfLatest.d.slice(5, 7)}/${+bfLatest.d.slice(8, 10)}` : "";
-  const bfDeltaTxt = bfLatest ? (bfLatest.kind === "unchanged" ? "官方不调整" : `${bfArrow}${Math.abs(bfDelta).toFixed(2)}`) : "";
-  const bfColor = bfDelta !== null && bfDelta > 0.004 ? COLORS.up : bfDelta !== null && bfDelta < -0.004 ? COLORS.down : COLORS.secondary;
-  const bfRangeTxt = seriesKind === "official" && series.length
-    ? `${mdLabel(series[0].d)}-${mdLabel(series[series.length - 1].d)} · ${series.length} 个官方节点`
-    : "";
-  const bfCapShort = null;   // 中号图下注释行已删除（高度让给图表），来源说明改到 README / 大号图注
-
-  const bfCapLong = bfLatest
-    ? `${FUEL_LABEL} · 官方核价历史（元/升）· 最新 ${bfLatest.v.toFixed(2)} · ${bfDateLabel} 生效 · 较上轮 ${bfDeltaTxt}`
-    : bfReason === "uncovered"
-      ? "BesFuel 尚未收录该价区的官方核价历史，本组件只显示当前价，不猜测曲线"
-      : bfReason === "grade"
-        ? `BesFuel 未收录 ${FUEL_LABEL} 官方核价（该油号未逐期核价），不推算曲线`
-        : bfReason === "fail"
-          ? "官方核价历史暂不可用：现价与调价信息照常显示，下次刷新自动重试"
-          : "暂无官方核价历史数据";
-  const bfMetaTxt = seriesKind === "official"
-    ? `BesFuel ${bf.name} · 核对 ${bf.checkedAt ? `${bf.checkedAt.slice(5, 7)}/${bf.checkedAt.slice(8, 10)}` : "—"} · ${series.length} 个官方节点${bfStale ? " · 缓存" : ""} · 数据为公告事实`
-    : seriesKind === "local"
-      ? "本地快照走势（官方历史源不可用，仅显示本机真实抓到的调价快照）"
-      : "";
-
-
-
-  // 文本宽度估算（保守口径，只用于「选最大可容纳字号」与溢出断言，不改文案）：
-  //  CJK 1.02em / 数字 0.57em / 点逗号斜杠 0.31em / 连字符 0.37em / 箭头 0.6em / 空格 0.3em，粗体 ×1.04
-  const CH_EM = (ch) => {
-    const c = ch.codePointAt(0);
-    if (c > 0x2e80) return 1.02;
-    if ("0123456789".includes(ch)) return 0.57;
-    if (ch === "." || ch === "," || ch === "/" || ch === "·") return 0.31;
-    if (ch === "-" || ch === "+" || ch === "~") return 0.37;
-    if (ch === "↓" || ch === "↑" || ch === "→") return 0.6;
-    if (ch === "%" || ch === "¥") return 0.72;
-    if (ch === " " || ch === "\u00a0") return 0.3;
-    return 0.56;
-  };
-  //  v4.7.3 用真机截图校准：18pt 粗体「8.33」墨迹 41.3pt，原模型只算 37.8pt（偏窄 9%），
-  //  正是这次「10.39 → 10....」判定偏乐观的根因。粗体前进宽系数由 1.04 提到 1.13（含字距余量）。
-  const BOLD_ADV = 1.13;
-  const textWidth = (s, size, weight) => {
-    let w = 0;
-    for (const ch of String(s)) w += CH_EM(ch) * size;
-    return w * (weight === "bold" || weight === "semibold" || weight === "heavy" || weight === "black" ? BOLD_ADV : 1.02);
-  };
-  //  卡内价格可用宽度反推（按最窄常见机型保守估计，px/pt 由 真机截图 3.0 标定）：
-  //   小号按真机（small 卡片截图 509px / 3.0 = 170pt）：内宽 150 → 两卡 (150-6)/2 = 72 → 减 2×2 = 68
-  //   中号按「最窄常见机型 329pt」保守取：四卡 (215.5-12)/4 = 50.9 → 减 2×1 padding = 48.9
-  //        （用户真机 428pt 屏四卡各 57.3pt，留有 8pt 余量；窄机型 minScale 0.85 只作兜底）
-  //   大号宽 329 → 内宽 305 → 四卡 (305-18)/4 = 71.75 → 减 2×1 padding = 69.75
-  const CARD_INNER_S = 62, CARD_INNER_M = 48.9, CARD_INNER_L = 67.8;
-  //  统一价数字号：从目标字号往下取第一档「最宽价整串放得下」的字号，四卡共用同一档，绝不逐格缩字
-  //  slack：留 3pt 内边距（真机实测「刚好放下」仍会因字形前进宽/取整触发省略号）
-  const fitPriceSize = (prices, maxW, target, floor) => {
-    const room = Math.max(0, maxW - 3);
-    const widestAtTarget = Math.max(...prices.map((v) => textWidth(fmt(v), target, "bold")));
-    let sz = target;
-    while (sz > floor && widestAtTarget * (sz / target) > room) sz -= 0.5;
-    return sz;
-  };
-
-  // ════════════════════════════════════════════════════════════
-  // 5. 通用构件（只用官方支持字段：无 justifyContent，无 alignItems:'stretch'）
-  //    高度口径：stack 的显式 height 按「含 padding 的边框盒」处理（保守），
-  //    所以内容可用高度 = height - 上下 padding；所有固定高度都按此核算预算。
-  //    禁止同一节点同时给 flex 与 height（会导致卡片被拉伸压到标题行上）。
-  // ════════════════════════════════════════════════════════════
-  // ── 布局工具（v4.7.0 自适应重排 / v4.7.1 真机回归修整）────────
-  //  官方 Widget DSL 事实（egernapp.com/zh-CN/docs/configuration/widgets）：
-  //   · stack / image 的 width 省略（或 0）= 宽度不受限；
-  //   · flex = 按比例分配「父容器剩余空间」，未设 flex 的子元素保持自然尺寸；
-  //   · spacer 省略 length 为弹性，自动填满剩余空间 → 行内放弹性元素即可把该行撑到可用宽度；
-  //   · 根 widget 子元素默认纵向排列、左上对齐（没有 stretch）。
-  //  所以横向一律不写像素：整宽靠「行内 flex 子元素」撑开，等宽靠 flex:1 均分，
-  //  文本装进 fitText（行 + flex:1 文本）才有确定的可用宽度，minScale 才会真的缩字而不溢出。
-  //  纵向仍给显式 height（中/大号高度固定），横向交给容器 → 158/170/329/345/364 等宽度都能自适应。
-  const ROW = (children, o) => {
-    const opt = o || {};
-    return {
-      type: "stack", direction: "row", alignItems: opt.align || "center",
-      gap: opt.gap === undefined ? 4 : opt.gap,
-      ...(opt.h ? { height: opt.h } : {}),
-      ...(opt.pad ? { padding: opt.pad } : {}),
-      ...(opt.bg ? { backgroundColor: opt.bg } : {}),
-      ...(opt.radius !== undefined ? { borderRadius: opt.radius } : {}),
-      ...(opt.flex ? { flex: opt.flex } : {}),
-      children,
-    };
-  };
-  const COL = (children, o) => {
-    const opt = o || {};
-    return {
-      type: "stack", direction: "column", alignItems: opt.align || "start",
-      gap: opt.gap === undefined ? 0 : opt.gap,
-      ...(opt.h ? { height: opt.h } : {}),
-      ...(opt.pad ? { padding: opt.pad } : {}),
-      ...(opt.bg ? { backgroundColor: opt.bg } : {}),
-      ...(opt.radius !== undefined ? { borderRadius: opt.radius } : {}),
-      ...(opt.flex ? { flex: opt.flex } : {}),
-      children,
-    };
-  };
-  // 文本盒：行 + flex:1 文本 → 文本拿到父容器剩余宽度（可换行 / 可 minScale 缩字）
-  const fitText = (p, o) => ROW([{ type: "text", ...p, flex: 1 }], { gap: 0, align: (o && o.align) || "center", h: o && o.h });
-
-  // ── v4.7.1 真机回归（截图证据）──────────────────────────────
-  //  真机截图证明：把文本塞进 flex:1 的文本盒后，textAlign:'center' 在实际渲染里不生效
-  //  （行被撑到整宽、字仍然贴左），并且文本盒会跟着父列吃掉剩余高度，导致卡内
-  //  标签贴顶、价格贴底。官方 DSL 里唯一被文档明确支持的居中手段是「省略 length 的 spacer」：
-  //  文档「spacer：length 固定长度。省略时为弹性 spacer，自动填充剩余空间」，
-  //  同一行放两个省略 length 的 spacer → 剩余宽度被这两段等分，紧凑文本自然落在正中；
-  //  同一列上下各放一个 → 剩余高度等分，紧凑文本组垂直居中（本模块旧卡已是这一结构，
-  //  真机截图确认上下留白相等，故等分行为已被真机证据确认）。
-  //  因此下面所有居中行一律是 [spacer, 文本(不设 flex、自然宽度), spacer]，不再用 flex 文本 + textAlign。
-  const centeredRow = (node, o) => {
-    const opt = o || {};
-    const t = { ...node };
-    delete t.flex;
-    return ROW([{ type: "spacer" }, t, { type: "spacer" }],
-      { gap: opt.gap === undefined ? 0 : opt.gap, align: opt.align || "center", ...(opt.h ? { h: opt.h } : {}) });
-  };
-
-  // 分隔线：弹性 spacer 撑满整宽 / 固定 1pt 竖线
-  const hDivider = { type: "stack", height: 1, backgroundColor: COLORS.cardBorder, children: [{ type: "spacer" }] };
-  const vDivider = (h) => ({ type: "stack", width: 1, height: h, backgroundColor: COLORS.cardBorder, children: [{ type: "spacer" }] });
-  const fuelIcon = (size, tintColor) => ({ type: "image", src: "sf-symbol:fuelpump.fill", width: size, height: size, color: tintColor || COLORS.p92 });
-  const refreshIcon = (size) => ({ type: "image", src: "sf-symbol:arrow.clockwise", width: size, height: size, color: COLORS.tertiary });
-
-  // 顶部标题行：油泵图标 + 地区油价（flex:1 把整行撑满）→ 刷新图标 + 更新时间（右）
-  function headerNode(o) {
-    return ROW([
-      fuelIcon(o.icon, o.pump),
-      { type: "text", text: o.text || titleText, flex: 1, font: { size: o.title, weight: "semibold" }, textColor: COLORS.secondary, maxLines: 1, minScale: 0.7 },
-      ...(o.withTime === false ? [] : [
-        refreshIcon(o.clock),
-        { type: "text", text: o.timeText || timeStr, font: { size: o.time }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.8 },
-      ]),
-    ], { gap: o.gap === undefined ? 4 : o.gap, h: o.h, align: "center" });
-  }
-
-  // 小号油价卡：flex:1 均分整行（不再写死 66pt），卡内「标签 + 价格」作为一个紧凑文本组居中
-  function fuelCard(row, o) {
-    return COL([
-      { type: "spacer" },
-      centeredRow({ type: "text", text: row.label, font: { size: o.labelSize, weight: "bold" }, textColor: row.color, maxLines: 1 }),
-      centeredRow({ type: "text", text: fmt(row.price), font: { size: o.priceSize, weight: "bold" }, textColor: COLORS.primary, maxLines: 1, minScale: 0.85 }),
-      { type: "spacer" },
-    ], { align: "center", h: o.h, gap: o.gap === undefined ? 1 : o.gap, pad: o.padding, bg: tint(row.color, "1F"), radius: o.radius, flex: 1 });
-  }
-  // 四连卡行：行内四张 flex:1 卡 → 整行自动撑满并等宽
-  function fuelRow(o) {
-    return ROW(allRows.map((r) => fuelCard(r, o)), { gap: o.gap, h: o.h, align: "center" });
-  }
-
-  // 中号右栏三块：最近调价 / 涨跌预测 / 下轮预计时间，三块严格等高，宽度由 flex 决定
-  const adjBlockM = (o) => {
-    const gapM = 4;
-    const h = (o.totalH - gapM * 2) / 3;            // (116 - 8) / 3 = 36
-    const block = (label, value, color, divider) => COL([
-      ...(divider ? [hDivider] : []),
-      { type: "spacer", length: divider ? 2 : 3 },  // 分隔线 1 / 顶留白 2 → 三块标题同基线
-      fitText({ text: label, font: { size: 10, weight: "semibold" }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.8 }),
-      fitText({ text: value, font: { size: 15, weight: "bold" }, textColor: color, maxLines: 1, minScale: 0.7 }),
-    ], { h, gap: 0, align: "start" });
-    return COL([
-      block("最近调价", adjTxt, adjColor, false),
-      block("涨跌预测", fcPlain, fcColor, true),
-      block("下轮预计时间", nextTimeTxt, COLORS.secondary, true),
-    ], { h: o.totalH, gap: gapM, align: "start", flex: o.flex || 1.12 });
-  };
-
-  function emptyNode(msg, size) {
-    return COL([
-      { type: "spacer" },
-      { type: "image", src: "sf-symbol:exclamationmark.triangle.fill", width: 18, height: 18, color: COLORS.p98 },
-      fitText({ text: msg, font: { size: size || 11 }, textColor: COLORS.secondary, maxLines: 2, textAlign: "center", minScale: 0.8 }),
-      fitText({ text: "等系统下次刷新重试", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, textAlign: "center" }),
-      { type: "spacer" },
-    ], { align: "center", flex: 1, gap: 3 });
-  }
-
   const errText = regionInvalid ? "地区参数错误" : fetchError ? "获取失败" : "暂无数据";
 
   // ── 锁屏 accessory 尺寸（避免返回非法结构）────────────────────
@@ -1146,193 +836,82 @@ export default async function (ctx) {
     return {type:'widget',padding:2,refreshAfter:refreshTime,
       children:circular ? [line(label,10),line(value,12)] : rectangular ? [line(`${regionName} ${FUEL_LABEL} ${value}`,14),line(timeStr,10)] : [line(`${label} ${value}`,13)]};
   }
-
-  if (isSmall) {
-    const GAP = 5, CELL_H = 41, ROW_GAP = 4;
-    const priceSizeS = fitPriceSize(allRows.map((r) => r.price), CARD_INNER_S, 16, 12);
-    const cardOpt = { h: CELL_H, labelSize: 10, priceSize: priceSizeS, radius: 10, padding: [2, 2, 2, 2], gap: 1 };
-    const gridRow = (a, b) => ROW([fuelCard(a, cardOpt), fuelCard(b, cardOpt)], { gap: GAP, h: CELL_H, align: "center" });
-    const FOOT_L1 = 15, FOOT_GAP = 1, FOOT_L2 = 11, FOOT_H = 27;
-    const footRow = (children, h) => ROW([
-      { type: "spacer" },
-      ROW(children, { gap: 3, align: "center", h }),
-      { type: "spacer" },
-    ], { gap: 0, h, align: "center" });
-    const footNode = COL([
-      footRow([
-        { type: "text", text: "预测", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1 },
-        { type: "text", text: fcPlain, font: { size: 12.5, weight: "bold" }, textColor: fcColor, maxLines: 1, minScale: 0.85 },
-      ], FOOT_L1),
-      footRow([
-        { type: "text", text: "下轮", font: { size: 7.5 }, textColor: COLORS.tertiary, maxLines: 1 },
-        { type: "text", text: nextTimeTxt, font: { size: 8.5, weight: "semibold" }, textColor: COLORS.secondary, maxLines: 1, minScale: 0.85 },
-      ], FOOT_L2),
-    ], { h: FOOT_H, gap: FOOT_GAP, align: "center" });
-    return {
-      type: "widget",
-      padding: [6, 8, 6, 8], gap: 3, backgroundColor, refreshAfter: refreshTime,
-      children: [
-        headerNode({
-          h: 17, icon: 12.5, title: 12.5, time: 9.5, clock: 9, gap: 3,
-          text: `${regionName || cnCity || cnProv || '地区'}${reference ? '参考' : '油价'}`, timeText: timeStr,
-        }),
-        hasAnyPrice
-          ? COL([
-              gridRow(allRows[0], allRows[1]),
-              gridRow(allRows[2], allRows[3]),
-            ], { gap: ROW_GAP, align: "center", h: CELL_H * 2 + ROW_GAP })
-          : emptyNode(errText, 12),
-        ...(hasAnyPrice ? [footNode] : []),
-      ],
-    };
+  const small = isSmall, large = isLarge;
+  const width = small ? 158 : isXL ? 684 : 338;
+  const height = large ? 354 : 158;
+  const paper = '#FCFCFB', ink = '#182526', muted = '#59696D', pine = '#09564F';
+  const safe = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  let art = `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}' viewBox='0 0 ${width} ${height}'><rect width='100%' height='100%' fill='${paper}'/>`;
+  function text(x,y,value,size,color=ink,weight=500,anchor='start',limit=width) {
+    const units = Array.from(String(value)).reduce((sum,ch)=>sum+(/[ -~]/.test(ch) ? .59 : 1),0);
+    art+=`<text x='${x}' y='${y}' font-family='Helvetica Neue, PingFang SC, sans-serif' font-size='${Math.min(size,limit/Math.max(1,units))}' font-weight='${weight}' text-anchor='${anchor}' fill='${color}'>${safe(value)}</text>`;
   }
-
-  // ════════════════════════════════════════════════════════════
-  // 7. 中/大号共用构件（同色系浅底卡 + 同色标签 + 黑色大单价）：卡片 flex:1 等宽，无固定横向像素
-  // ════════════════════════════════════════════════════════════
-  const mlRows = allRows.map((r) => ({ ...r, color: MC[r.key], bg: MC.bg[r.key] }));
-  function fuelCardML(row, o) {
-    return COL([
-      { type: "spacer" },
-      centeredRow({ type: "text", text: row.label, font: { size: o.labelSize, weight: "bold" }, textColor: row.color, maxLines: 1 }),
-      centeredRow({ type: "text", text: fmt(row.price), font: { size: o.priceSize, weight: "bold" }, textColor: COLORS.primary, maxLines: 1, minScale: 0.85 }),
-      { type: "spacer" },
-    ], { align: "center", h: o.h, gap: o.gap === undefined ? 1 : o.gap, pad: o.padding, bg: row.bg, radius: o.radius, flex: 1 });
+  function line(x,y,endX,endY,color='#DFE6E5',stroke=0.8,dash='') {
+    art+=`<line x1='${x}' y1='${y}' x2='${endX}' y2='${endY}' stroke='${color}' stroke-width='${stroke}' stroke-linecap='round' ${dash?`stroke-dasharray='${dash}'`:''}/>`;
   }
-  function fuelRowML(o) {
-    return ROW(mlRows.map((r) => fuelCardML(r, o)), { gap: o.gap, h: o.h, align: "center" });
+  const side = small ? 12 : 17;
+  const area = regionInvalid ? '地区错误' : regionName || cnCity || cnProv;
+  const head = small ? 22 : large ? 32 : 25;
+  text(side,head,area+(reference?'参考价':'油价'),small?13:large?18:15,ink,700,'start',small?78:width-175);
+  text(width-side,head,small?timeStr:`元/升   ·   ${timeStr}`,small?10:12,muted,500,'end',small?53:155);
+  const step = (width-2*(side-3))/(small?2:4);
+  const top = small ? 30 : large ? 48 : 35;
+  const cell = small ? 40 : large ? 66 : 51;
+  allRows.forEach((row,index)=>{
+    const center = side-3+step*((index%(small?2:4))+.5);
+    const base = top+(small && index>=2?43:0);
+    const active = row.key===FUEL_KEY;
+    if(active) art+=`<rect x='${center-step/2+1}' y='${base}' width='${step-2}' height='${cell}' rx='${small?10:13}' fill='${pine}'/>`;
+    text(center,base+(small?14:large?22:18),row.key==='diesel'?'0号柴油':row.label,small?10:12,active?'#C5F0DA':muted,600,'middle');
+    text(center,base+cell-(small?6:large?12:8),fmt(row.price),small?17:large?24:21,active?'#FFFFFF':ink,700,'middle',step-8);
+  });
+  const prediction = FC_ON?fcPlain:'已关闭';
+  const tone = prediction.startsWith('↑')?'#BB4633':prediction.startsWith('↓')?pine:ink;
+  if(small){
+    text(side,130,'预测',10,muted);text(146,130,prediction,11,tone,600,'end',94);
+    text(side,145,'下轮',10,muted);text(146,145,nextTimeTxt,11,ink,600,'end',94);
+  }else{
+    const points = chartPoints.slice(-10);
+    const left = large?53:19, right = large?width-22:177;
+    const floor = large?241:141, ceiling = large?164:118;
+    const heading = large?143:107;
+    text(side,heading,FUEL_LABEL+(seriesKind==='local'?'快照':'走势'),large?14:11,ink,600);
+    if(points.length){
+      const detail = overlay ? `${quoteLabel} ${fmt(focusPrice)}` : bfLatest ? `核价 ${fmt(bfLatest.v)}` : '本地记录';
+      text(right,heading,large && overlay?`核价 ${fmt(bfLatest.v)}   ·   ${detail}`:detail,large?12:10,overlay?'#2069CE':muted,500,'end',large?215:94);
+      const low=Math.min(...points.map(point=>point.v)),high=Math.max(...points.map(point=>point.v));
+      if(large){
+        for(const value of new Set([high,low])){
+          const y=high===low?(floor+ceiling)/2:value===high?ceiling:floor;
+          text(43,y+4,fmt(value),10,muted,500,'end');line(left,y,right,y,'#DCE5E3',1,'2 4');
+        }
+        text(left,261,mdLabel(points[0].d),10,muted);
+        if(points.length>1)text(right,261,mdLabel(points[points.length-1].d),10,muted,500,'end');
+      }
+      let previous=null;
+      points.forEach((point,index)=>{
+        const x=left+(right-left)*(points.length===1?.5:index/(points.length-1));
+        const y=high===low?(floor+ceiling)/2:floor-(point.v-low)/(high-low)*(floor-ceiling);
+        const quote=point.kind==='quote',color=quote?'#2069CE':'#127B6B';
+        if(previous&&!seriesGaps.includes(index+chartPoints.length-points.length))line(previous.x,previous.y,x,y,color,large?2.4:1.8,quote?'3 4':'');
+        if(large||index===points.length-1||point.kind==='unchanged')art+=`<circle cx='${x}' cy='${y}' r='${index===points.length-1?3.3:2.2}' fill='${point.kind==='unchanged'?paper:color}' stroke='${color}' stroke-width='1.3'/>`;
+        previous={x,y};
+      });
+    }else text(side,large?204:134,SHOW_TREND?'暂无历史数据':'走势已关闭',12,muted);
+    if(large){
+      line(side,277,width-side,277);
+      const cost = focusPrice?'¥'+(liters*focusPrice).toFixed(2):'--';
+      [['涨跌预测',prediction],['预计下轮',nextTimeTxt],[`${FUEL_LABEL}加满 ${liters}L`,cost]].forEach(([name,value],index)=>{
+        const center=width*(index+.5)/3;
+        text(center,301,name,11,muted,500,'middle',width/3-16);
+        text(center,327,value,16,index?ink:tone,700,'middle',width/3-17);
+      });
+    }else{
+      line(190,98,190,143);
+      text(203,111,'预测',11,muted); text(321,111,prediction,12,tone,600,'end',88);
+      text(203,139,'下轮',11,muted); text(321,139,nextTimeTxt,12,ink,600,'end',88);
+    }
   }
-
-  // ════════════════════════════════════════════════════════════
-  // 8. 中号（158 高，宽度按设备 329/345/364 自适应）：
-  //    上＝油泵+地区油价 / 右＝刷新时间；主体＝左栏（四卡 + 折线图）| 竖分隔 | 右栏三块
-  //    横向：左栏 flex 3 / 右栏 flex 1.12、四卡 flex 1、图表 flex 1 撑满（v4.7.2 图表真正吃掉左栏 100% 宽，
-  //          右栏同时从 1 抬到 1.12 ≈ 80~88pt，保证 15pt 数值不靠 minScale 缩字）→ 左右留白永远对称
-  //    纵向：padding [9,10,6,10] → 内高 143；标题行 20 + gap 6 + 主体 116（卡行 46 + gap 4 + 图 66）
-  // ════════════════════════════════════════════════════════════
-  if (!isLarge) {
-    const pad = [9, 10, 6, 10];
-    const DIV_GAP = 6;
-    const CARD_GAP_M = 4, CARD_H_M = 46, CARD_PAD_M = 1;
-    // v4.7.3：真机实测四卡各 172px（3.0 px/pt → 57.3pt），去掉 2×2 padding 后卡内只有 53.3pt，
-    //  而 18pt 粗体「10.39」前进宽 = 2.59em × 18 × 1.13 ≈ 52.7pt（截图墨迹 52.6pt 同源），
-    //  剩 0.6pt 内边距 → 系统在这一行触发省略号，渲染成「10....」。
-    //  四卡共用同一 priceSize，按「最宽价整串放得下」反推，不做逐格缩字。
-    const priceSizeM = fitPriceSize(mlRows.map((r) => r.price), CARD_INNER_M, 18, 13);
-    const BODY_GAP_M = 4;
-    const CHART_H_M = 66;
-    const BODY_H_M = CARD_H_M + BODY_GAP_M + CHART_H_M;   // 116
-    const chartNodeM = SHOW_TREND && series.length >= 1
-      ? ROW([{ type: "spacer" }, {
-          type: "image",
-          src: chartSVG(chartPoints, { w: 190, h: CHART_H_M, gaps: seriesGaps, labels: seriesLabels }),
-          resizable: true, width: 190, resizeMode:'contain', height: CHART_H_M,
-        }, { type: "spacer" }], { gap: 0, h: CHART_H_M, align: "center" })
-      : COL([
-          { type: "spacer" },
-          fitText({ text: SHOW_TREND ? (bfReason === "uncovered" ? "BesFuel 未收录该价区" : bfReason === "grade" ? "BesFuel 未核价该油号" : "官方历史暂不可用") : "走势已关闭", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, textAlign: "center", minScale: 0.7 }),
-          fitText({ text: SHOW_TREND ? "当前价照常显示，下次刷新重试" : "可在设置里打开", font: { size: 8 }, textColor: COLORS.tertiary, maxLines: 1, textAlign: "center", minScale: 0.7 }),
-          { type: "spacer" },
-        ], { h: CHART_H_M, gap: 1, align: "center" });
-
-    return {
-      type: "widget",
-      padding: pad, gap: 6, backgroundColor, refreshAfter: refreshTime,
-      children: [
-        headerNode({ h: 20, icon: 14, title: 14, time: 11.5, clock: 11.5, pump: MC.pump }),
-        hasAnyPrice
-          ? ROW([
-              COL([
-                fuelRowML({ h: CARD_H_M, gap: CARD_GAP_M, labelSize: 10, priceSize: priceSizeM, radius: 11, padding: [3, CARD_PAD_M, 3, CARD_PAD_M] }),
-                chartNodeM,
-              ], { gap: BODY_GAP_M, align: "start", flex: 3 }),
-              vDivider(BODY_H_M - 4),
-              adjBlockM({ totalH: BODY_H_M }),
-            ], { gap: DIV_GAP, h: BODY_H_M, align: "start" })
-          : emptyNode(errText, 12),
-      ],
-    };
-  }
-
-  // adjBlockM 的右栏宽度由 flex 决定：外面包一层 flex:1 的列
-  // ════════════════════════════════════════════════════════════
-  // 9. 大号（354/360 高，宽度自适应）：全宽四卡 → 大图 → 图注 → 横分隔线 → 底部两栏
-  //    横向全部交给容器：四卡 flex:1、图表 flex:1、底部两栏 flex 1:1
-  //    纵向：padding [10,12,8,12]；24+6+78+6+126+6+12+6+1+6+58 = 329（余量给不同机型）
-  // ════════════════════════════════════════════════════════════
-  const padL = [10, 12, 8, 12];
-  const CARD_GAP_L = isXL ? 12 : 6, CARD_H_L = isXL ? 84 : 78;
-  // 大号卡内宽度 ~70pt（329pt 机型）：26pt 粗体「10.39」≈ 76pt 放不下，同样按最宽价反推
-  const priceSizeL = fitPriceSize(mlRows.map((r) => r.price), CARD_INNER_L, 26, 18);
-  const CHART_H_L = 126;
-  const NOMINAL_COL_L = 140;   // 仅用于大号预测值「取最大可容纳字号」的保守宽度估计（真实宽度由容器给）
-  const fillCost = focusPrice !== null ? focusPrice * liters : null;
-  const chartNodeL = SHOW_TREND && series.length >= 1
-    ? ROW([{ type: "spacer" }, {
-        type: "image",
-        src: chartSVG(chartPoints, { w: isXL ? 560 : 296, h: CHART_H_L, gaps: seriesGaps, labels: seriesLabels }),
-        resizable: true, height: CHART_H_L,
-      }, { type: "spacer" }], { gap: 0, h: CHART_H_L, align: "center" })
-    : COL([
-        { type: "spacer" },
-        fitText({ text: SHOW_TREND ? bfCapLong : "走势已关闭", font: { size: 10.5 }, textColor: COLORS.secondary, maxLines: 2, textAlign: "center", minScale: 0.75 }),
-        fitText({ text: SHOW_TREND ? (bfReason === "uncovered" ? "BesFuel 只收录已核价的价区；当前价仍来自汽油价格网" : bfReason === "grade" ? "BesFuel 未对 98 号逐期核价，不使用邻近油号推算" : "当前价与调价信息照常显示，下次刷新自动重试") : "可在模块设置里打开", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, textAlign: "center", minScale: 0.7 }),
-        { type: "spacer" },
-      ], { h: CHART_H_L, gap: 3, align: "center", bg: COLORS.card, radius: 12 });
-  // 图注：一行讲清「哪个油品 / 最近一轮何时生效 / 较上轮多少」，来源与核对明细见 README
-  const capTextL = overlay
-    ? `${FUEL_LABEL} ${regionName}${quoteLabel} ${focusPrice.toFixed(2)} · ${bf.name}核价 ${bfLatest.v.toFixed(2)}（${bfDateLabel}）`
-    : seriesKind === "official"
-    ? `${FUEL_LABEL} 官方核价 · ${bf.name} · ${bfDateLabel} 生效 · 最新 ${bfLatest ? bfLatest.v.toFixed(2) : "--"} · ${series.length < 2 ? "仅 1 轮" : bfDeltaTxt}${bfStale ? " · 缓存" : ""}`
-    : `本地快照走势 · ${series.length} 个真实节点 · 官方源暂不可用`;
-  const capNodeL = SHOW_TREND && series.length >= 1
-    ? centeredRow({ type: "text", text: capTextL, font: { size: 9 }, textColor: bfLatest ? bfColor : COLORS.tertiary, maxLines: 1 })
-    : null;
-
-  // 大号底栏：左「涨跌预测」/ 竖分隔 / 右「加满费用」，两栏 flex 1:1 等宽
-  const bigMainLabel = "涨跌预测";
-  const bigMainVal = fcValid ? (fcData.fc.dir === "flat" ? "搁浅" : `${fcAmt}${fcUnit ? " " + fcUnit : ""}`) : "暂无预测";
-  const bigMainColor = fcValid ? fcColor : COLORS.secondary;
-  let bigMainSize = 17;
-  while (bigMainSize > 13 && textWidth(bigMainVal, bigMainSize, "bold") > NOMINAL_COL_L) bigMainSize -= 0.5;
-  const adjShort = adj && adj.range
-    ? `${adj.dir === "down" ? "↓" : adj.dir === "up" ? "↑" : "→"}${String(adj.range).split("-")[0]}`
-    : "";
-  const bigSub = nextShow
-    ? `${MDs(nextShow)} 24时 ${apiNext ? "提示" : "预计"}${adjShort ? ` · 最近 ${adjShort}` : ""}`
-    : adjDate ? `最近 ${adjShort || "—"} · ${MDs(adjDate)} 24时` : "下轮时间待更新";
-
-  return {
-    type: "widget",
-    padding: padL, gap: 6, backgroundColor, refreshAfter: refreshTime,
-    children: [
-      headerNode({ h: 24, icon: 17, title: 16, time: 12.5, clock: 13, pump: MC.pump }),
-      hasAnyPrice
-        ? COL([
-            fuelRowML({ h: CARD_H_L, gap: CARD_GAP_L, labelSize: 12, priceSize: priceSizeL, radius: 14, padding: [6, 2, 6, 2] }),
-            chartNodeL,
-            ...(capNodeL ? [capNodeL] : []),
-            hDivider,
-            ROW([
-              ...(SHOW_TREND ? [
-                COL([
-                  fitText({ text: bigMainLabel, font: { size: 10 }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.8 }),
-                  fitText({ text: bigMainVal, font: { size: bigMainSize, weight: "bold" }, textColor: bigMainColor, maxLines: 1, minScale: 0.7 }),
-                  fitText({ text: bigSub, font: { size: 9.5 }, textColor: COLORS.secondary, maxLines: 1, minScale: 0.7 }),
-                ], { gap: 2, align: "start", flex: 1 }),
-                vDivider(44),
-              ] : []),
-              COL([
-                ROW([
-                  { type: "image", src: "sf-symbol:fuelpump.fill", width: 11, height: 11, color: COLORS.tertiary },
-                  { type: "text", text: `${focusRow.label}加满 ${liters}L`, flex: 1, font: { size: 10 }, textColor: COLORS.secondary, maxLines: 1, minScale: 0.8 },
-                ], { gap: 3, align: "center" }),
-                fitText({ text: fillCost !== null ? `¥${fillCost.toFixed(2)}` : "暂无数据", font: { size: 20, weight: "bold" }, textColor: COLORS.primary, maxLines: 1, minScale: 0.6 }),
-                fitText({ text: focusPrice !== null ? `单价 ${focusPrice.toFixed(2)} 元/升 · ${reference ? 'BesFuel 参考' : fetchError ? '缓存' : '汽油价格网'}` : "单价暂无数据", font: { size: 9 }, textColor: COLORS.tertiary, maxLines: 1, minScale: 0.7 }),
-              ], { gap: 2, align: "start", flex: 1 }),
-            ], { gap: 10, h: 58, align: "center" }),
-          ], { gap: 6, align: "center" })
-        : emptyNode(errText, 13),
-    ],
-  };
+  art+='</svg>';
+  return {type:'widget', padding:0, refreshAfter:refreshTime, backgroundImage:'data:image/svg+xml;base64,'+b64(art),children:[{type:'spacer'}]};
 }
