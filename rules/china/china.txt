@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 8466 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4144 / IPv6 1291
+# 后缀 8469 / 精确 79 / 关键词 0 / 正则 3 / IPv4 4134 / IPv6 1293
 
 DOMAIN-SUFFIX,0033.cn
 DOMAIN-SUFFIX,00cdn.com
@@ -846,6 +846,7 @@ DOMAIN-SUFFIX,appjiagu.com
 DOMAIN-SUFFIX,applogcdn.com
 DOMAIN-SUFFIX,applysquare.com
 DOMAIN-SUFFIX,applysquare.net
+DOMAIN-SUFFIX,appmiaoda.com
 DOMAIN-SUFFIX,appracle.com
 DOMAIN-SUFFIX,appsimg.com
 DOMAIN-SUFFIX,appvipshop.com
@@ -5172,6 +5173,7 @@ DOMAIN-SUFFIX,mnc011.mcc460.pub.3gppnetwork.org
 DOMAIN-SUFFIX,mnc015.mcc460.pub.3gppnetwork.org
 DOMAIN-SUFFIX,mndqlib.net
 DOMAIN-SUFFIX,mnw.cn
+DOMAIN-SUFFIX,moark.com
 DOMAIN-SUFFIX,mob.com
 DOMAIN-SUFFIX,mobmore.com
 DOMAIN-SUFFIX,mobsdks.com
@@ -6571,6 +6573,7 @@ DOMAIN-SUFFIX,t1y5.com
 DOMAIN-SUFFIX,t3go.cn
 DOMAIN-SUFFIX,t8tms.com
 DOMAIN-SUFFIX,t9tms.com
+DOMAIN-SUFFIX,tabbit.com
 DOMAIN-SUFFIX,tacool.com
 DOMAIN-SUFFIX,tadu.com
 DOMAIN-SUFFIX,tai3.cn
@@ -9624,6 +9627,7 @@ IP-CIDR,211.97.192.0/18,no-resolve
 IP-CIDR,211.99.64.0/18,no-resolve
 IP-CIDR,211.99.128.0/18,no-resolve
 IP-CIDR,211.101.0.0/18,no-resolve
+IP-CIDR,211.144.0.0/18,no-resolve
 IP-CIDR,211.144.192.0/18,no-resolve
 IP-CIDR,211.145.0.0/18,no-resolve
 IP-CIDR,211.147.0.0/18,no-resolve
@@ -9855,7 +9859,6 @@ IP-CIDR,211.95.128.0/19,no-resolve
 IP-CIDR,211.97.128.0/19,no-resolve
 IP-CIDR,211.99.192.0/19,no-resolve
 IP-CIDR,211.100.224.0/19,no-resolve
-IP-CIDR,211.144.32.0/19,no-resolve
 IP-CIDR,211.144.64.0/19,no-resolve
 IP-CIDR,211.144.128.0/19,no-resolve
 IP-CIDR,211.146.0.0/19,no-resolve
@@ -11331,8 +11334,6 @@ IP-CIDR,210.74.40.0/22,no-resolve
 IP-CIDR,211.92.244.0/22,no-resolve
 IP-CIDR,211.93.204.0/22,no-resolve
 IP-CIDR,211.102.156.0/22,no-resolve
-IP-CIDR,211.144.12.0/22,no-resolve
-IP-CIDR,211.144.16.0/22,no-resolve
 IP-CIDR,211.144.100.0/22,no-resolve
 IP-CIDR,211.144.104.0/22,no-resolve
 IP-CIDR,211.152.192.0/22,no-resolve
@@ -11855,7 +11856,6 @@ IP-CIDR,211.93.200.0/23,no-resolve
 IP-CIDR,211.93.212.0/23,no-resolve
 IP-CIDR,211.99.16.0/23,no-resolve
 IP-CIDR,211.102.192.0/23,no-resolve
-IP-CIDR,211.144.28.0/23,no-resolve
 IP-CIDR,211.144.96.0/23,no-resolve
 IP-CIDR,211.144.108.0/23,no-resolve
 IP-CIDR,211.144.114.0/23,no-resolve
@@ -11983,7 +11983,6 @@ IP-CIDR,59.81.46.0/24,no-resolve
 IP-CIDR,59.111.17.0/24,no-resolve
 IP-CIDR,59.111.21.0/24,no-resolve
 IP-CIDR,59.111.22.0/24,no-resolve
-IP-CIDR,59.111.32.0/24,no-resolve
 IP-CIDR,59.111.35.0/24,no-resolve
 IP-CIDR,59.111.107.0/24,no-resolve
 IP-CIDR,59.111.109.0/24,no-resolve
@@ -12574,12 +12573,6 @@ IP-CIDR,210.78.139.0/24,no-resolve
 IP-CIDR,211.93.211.0/24,no-resolve
 IP-CIDR,211.94.37.0/24,no-resolve
 IP-CIDR,211.102.248.0/24,no-resolve
-IP-CIDR,211.144.9.0/24,no-resolve
-IP-CIDR,211.144.10.0/24,no-resolve
-IP-CIDR,211.144.20.0/24,no-resolve
-IP-CIDR,211.144.22.0/24,no-resolve
-IP-CIDR,211.144.24.0/24,no-resolve
-IP-CIDR,211.144.27.0/24,no-resolve
 IP-CIDR,211.144.110.0/24,no-resolve
 IP-CIDR,211.144.112.0/24,no-resolve
 IP-CIDR,211.150.98.0/24,no-resolve
@@ -13744,6 +13737,7 @@ IP-CIDR6,2400:6e60:1301::/48,no-resolve
 IP-CIDR6,2400:79c0:1600::/48,no-resolve
 IP-CIDR6,2400:79c0:1604::/48,no-resolve
 IP-CIDR6,2400:7fc0:4100::/48,no-resolve
+IP-CIDR6,2400:89c0:1013::/48,no-resolve
 IP-CIDR6,2400:89c0:1150::/48,no-resolve
 IP-CIDR6,2400:89c0:2100::/48,no-resolve
 IP-CIDR6,2400:89c0:2200::/48,no-resolve
@@ -13773,6 +13767,7 @@ IP-CIDR6,2400:9580:300::/48,no-resolve
 IP-CIDR6,2400:95e0::/48,no-resolve
 IP-CIDR6,2400:9600:8800::/48,no-resolve
 IP-CIDR6,2400:a860:1::/48,no-resolve
+IP-CIDR6,2400:a860:a::/48,no-resolve
 IP-CIDR6,2400:ae00:1981::/48,no-resolve
 IP-CIDR6,2400:b620::/48,no-resolve
 IP-CIDR6,2400:b700::/48,no-resolve
