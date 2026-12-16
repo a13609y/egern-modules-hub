@@ -4,16 +4,23 @@
 @date 2026-11-13
 
 本脚本只做「看视频得奖励」循环，签到已拆到独立的 pingme-sign.js，各自独立 cron。
-视频奖励每次运行按 MAX_VIDEO 次循环，每次间隔 VIDEO_DELAY 毫秒（默认 5 次 / 8 秒）。
+v1.2.0 起按「像真人」的思路跑，降低风控触发率：
+  单次数量默认 3（VIDEO_COUNT）、间隔默认 45 秒并叠加 ±20% 抖动（VIDEO_INTERVAL）、
+  开始前随机延迟（VIDEO_START_JITTER）、设备号按账号稳定（VIDEO_REAL_DEVICE 可改用抓包真实设备号）、
+  命中「次数过多 / 频繁」类提示立即停止并写冷却键，冷却期内不再发任何视频请求。
 */
-const SCRIPT_VER = 'video-v1.1.0';
+const SCRIPT_VER = 'video-v1.2.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
 const SECRET = '0fOiukQq7jXZV2GRi9LGlO';
-const MAX_VIDEO = 5;
-const VIDEO_DELAY = 8000;
+const DEF_VIDEO_COUNT = 3;        // 单次运行领取次数上限（VIDEO_COUNT 可覆盖 1-10）
+const DEF_VIDEO_INTERVAL = 45;    // 两次领取的间隔秒数（VIDEO_INTERVAL 可覆盖 20-180），实际再加抖动
+const DEF_START_JITTER = 60;      // 开始时随机延迟的上限秒数（VIDEO_START_JITTER 0-600）
 const ACCOUNT_GAP = 3500;
+const COOLDOWN_KEY = 'pingme_video_cooldown_v1';
+// 只认「限流 / 风控」类提示，注意不要误伤「Missing param」「今日已领完」等业务提示
+const RISK_PATTERN = /次数过[多量]|过于频繁|操作频繁|请求频繁|频繁|稍后再试|请稍后|限流|风控/;
 
 const IOS_VERSIONS = ['17.5.1','17.6.1','17.4.1','17.2.1','16.7.8','17.6','17.3.1','18.0.1','17.1.2','16.6.1'];
 const IOS_SCALES = ['2.00','3.00','3.00','2.00','3.00'];
@@ -192,8 +199,10 @@ function randHex(n) {
   return s.toUpperCase();
 }
 
-function genFakeDeviceId() {
-  return `${randHex(8)}-${randHex(4)}-${randHex(4)}-${randHex(4)}-${randHex(12)}PingMeIOS`;
+// 同一账号每次运行用同一个设备号：天天换新设备号在服务端看就是「设备农场」特征
+function stableDeviceId(seed) {
+  const hex = MD5('PingMeIOS|' + String(seed || '') + '|stable-device-v1').toUpperCase();
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}PingMeIOS`;
 }
 
 function getEmail(acc) {
@@ -227,9 +236,58 @@ const timeoutSources = [
   typeof $environment !== 'undefined' && $environment
 ];
 const timeoutSource = timeoutSources.find(source => source && source.PM_TIMEOUT != null && String(source.PM_TIMEOUT).trim());
+
+function envRaw(name) {
+  for (const source of timeoutSources) {
+    if (source && source[name] != null && String(source[name]).trim() !== '') return String(source[name]).trim();
+  }
+  return null;
+}
+function envNum(name, def, min, max) {
+  const raw = envRaw(name);
+  if (raw == null) return def;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return def;
+  return Math.min(max, Math.max(min, n));
+}
+function envFlag(name, def) {
+  const raw = envRaw(name);
+  if (raw == null) return def;
+  return /^(1|true|yes|on|开|是)$/i.test(raw);
+}
+
 const configuredSeconds = timeoutSource ? Number(timeoutSource.PM_TIMEOUT) : 300;
 const budgetSeconds = Number.isFinite(configuredSeconds) && configuredSeconds > 0 ? configuredSeconds : 0;
 const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
+
+const VIDEO_COUNT = Math.round(envNum('PM_VIDEO_COUNT', DEF_VIDEO_COUNT, 1, 10));
+const VIDEO_INTERVAL = Math.round(envNum('PM_VIDEO_INTERVAL', DEF_VIDEO_INTERVAL, 20, 180));
+const START_JITTER = Math.round(envNum('PM_START_JITTER', DEF_START_JITTER, 0, 600));
+const COOLDOWN_HOURS = Math.round(envNum('PM_COOLDOWN_HOURS', 6, 1, 48));
+const USE_REAL_DEVICE = envFlag('PM_REAL_DEVICE', false);
+
+/* ---------------- 风控冷却 ---------------- */
+function loadCooldown() {
+  try {
+    const raw = $.getdata(COOLDOWN_KEY);
+    if (!raw) return null;
+    const obj = JSON.parse(raw);
+    if (obj && Number(obj.until) > Date.now()) return obj;
+  } catch (e) { $.log('冷却键解析失败', String(e)); }
+  return null;
+}
+function saveCooldown(hours, reason) {
+  const payload = { until: Date.now() + hours * 3600 * 1000, hours, reason: String(reason || '').slice(0, 200) };
+  if (!verifiedWrite(COOLDOWN_KEY, JSON.stringify(payload))) $.log('冷却键写入失败');
+  else $.log(`进入冷却 ${hours} 小时：${payload.reason}`);
+  return payload;
+}
+function fmtTime(ts) {
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 function loadAccounts() {
   const out = { list: [] };
   const raw = $persistentStore.read(STORE_KEY);
@@ -280,9 +338,11 @@ function runAccount(acc) {
   Object.keys(headers).forEach(k => { if (k.toLowerCase() === 'user-agent') delete headers[k]; });
   headers['User-Agent'] = ua;
   headers['Connection'] = 'close';
-  const fakeDeviceId = genFakeDeviceId();
+  const capturedDevice = acc.capture && acc.capture.paramsRaw ? (acc.capture.paramsRaw.uniquedeviceid || '') : '';
+  // 默认用「按账号稳定」的伪设备号；把「使用真实设备号」打开则沿用抓包里的 uniquedeviceid
+  const fakeDeviceId = (USE_REAL_DEVICE && capturedDevice) ? capturedDevice : stableDeviceId(acc.id);
   const msgs = [];
-  const flag = { deregistered: false, videoCount: 0, gotCoins: 0 };
+  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null };
 
   function fetchApi(path, useFakeId, n) {
     n = n || 1;
@@ -298,9 +358,15 @@ function runAccount(acc) {
 
   function doVideoLoop(count) {
     let i = 0;
+    function nextWait() {
+      if (i === 0) return 1500;
+      // 基础间隔 VIDEO_INTERVAL 秒，再叠加 0.8~1.2 倍抖动，避免每次都精确同频
+      return Math.round(VIDEO_INTERVAL * 1000 * (0.8 + Math.random() * 0.4));
+    }
     function next() {
-      if (i >= count) return Promise.resolve();
-      if (Date.now() + VIDEO_DELAY + 2500 >= stopAt) {
+      if (i >= count || flag.risk) return Promise.resolve();
+      const wait = nextWait();
+      if (Date.now() + wait + 2500 >= stopAt) {
         msgs.push('⏳ 本轮时间不足，提前结束。');
         return Promise.resolve();
       }
@@ -319,6 +385,7 @@ function runAccount(acc) {
               } else {
                 msgs.push(`⏸ 视频${i}：${d.retmsg}`);
                 if (isDeregistered(d.retmsg)) flag.deregistered = true;
+                else if (RISK_PATTERN.test(String(d.retmsg || ''))) flag.risk = String(d.retmsg);
                 resolve();
               }
             } catch (e) {
@@ -329,20 +396,28 @@ function runAccount(acc) {
             msgs.push(`❌ 视频${i}：${(err && err.error) || '请求失败'}`);
             resolve();
           });
-        }, i === 0 ? 1500 : VIDEO_DELAY);
+        }, wait);
       });
     }
     return next();
   }
 
-  return fetchApi('queryBalanceAndBonus', false).then(res => {
+  const startWait = START_JITTER > 0
+    ? Math.max(0, Math.min(Math.floor(Math.random() * START_JITTER * 1000), stopAt - Date.now() - 90000))
+    : 0;
+  if (startWait > 0) msgs.push(`🎲 随机延后 ${Math.round(startWait / 1000)} 秒开始`);
+  return (startWait > 0 ? sleep(startWait) : Promise.resolve()).then(() => fetchApi('queryBalanceAndBonus', false)).then(res => {
     try {
       const d = JSON.parse(res.body);
       if (d.retcode === 0) msgs.push(`💰 运行前余额：${d.result.balance} Coins`);
       else { msgs.push(`⚠️ 查询：${d.retmsg}`); if (isDeregistered(d.retmsg)) flag.deregistered = true; }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
-    return doVideoLoop(MAX_VIDEO);
+    const perVideoMs = VIDEO_INTERVAL * 1000;
+    const budgetFor = Math.floor((stopAt - Date.now() - 8000) / perVideoMs);
+    const allowed = Math.max(1, Math.min(VIDEO_COUNT, budgetFor));
+    if (allowed < VIDEO_COUNT) msgs.push(`⏳ 时间预算只够 ${allowed} 个视频（本次设置 ${VIDEO_COUNT} 个），可调高「看视频超时时间」或减少数量。`);
+    return doVideoLoop(allowed);
   }).then(() => {
     if (flag.deregistered) return null;
     return fetchApi('queryBalanceAndBonus', false);
@@ -362,6 +437,11 @@ function runAccount(acc) {
 
 /* ---------------- 主流程 ---------------- */
 async function main() {
+  const cd = loadCooldown();
+  if (cd) {
+    $.log(`${SCRIPT_VER} 处于风控冷却，本轮跳过：到 ${fmtTime(cd.until)}（${cd.reason || '无原因'}）`);
+    return $.done();
+  }
   const { list } = loadAccounts();
   if (!list.length) {
     const key = 'pingme_empty_notice_v1';
@@ -379,6 +459,7 @@ async function main() {
     return $.done();
   }
   let started = 0;
+  let riskHit = false;
   const texts = [];
   const dead = [];
   for (let i = 0; i < list.length; i++) {
@@ -395,12 +476,19 @@ async function main() {
       if (removeAccount(acc.id)) dead.push(acc.alias);
       else texts.push('⚠️ 注销账号移除未确认');
     }
+    if (r.flag.risk) {
+      const cd = saveCooldown(COOLDOWN_HOURS, r.flag.risk);
+      texts.push(`🛡 触发风控限制「${r.flag.risk}」，已停掉本轮剩余视频，冷却到 ${fmtTime(cd.until)}`);
+      riskHit = true;
+      break;
+    }
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);
   }
 
   let extra = '';
   if (dead.length) extra = `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
-  const heading = !started ? '未开始' : started < list.length ? '部分执行' : '运行结果';
+  if (riskHit) extra += `\n💡 建议：保持每天 2-3 个视频、间隔 45 秒以上；被限流后先停 1 天，下次运行会自动跳过。`;
+  const heading = !started ? '未开始' : riskHit ? '触发限制' : started < list.length ? '部分执行' : '运行结果';
   $.msg(`${NAME} · ${heading}`, `已开始 ${started}/${list.length} 个账号`, texts.join('\n———\n') + extra);
   $.log(`${SCRIPT_VER} 结束`);
   $.done();

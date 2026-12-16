@@ -12,6 +12,11 @@ compat_arguments:
   SIGN_TIMEOUT: 300
   CRON_VIDEO: "20 20 * * *"
   VIDEO_TIMEOUT: 300
+  VIDEO_COUNT: 3
+  VIDEO_INTERVAL: 45
+  VIDEO_START_JITTER: 60
+  VIDEO_REAL_DEVICE: false
+  VIDEO_COOLDOWN_HOURS: 6
 
 compat_arguments_schema:
   CAPTURE_DISABLED:
@@ -50,13 +55,47 @@ compat_arguments_schema:
 
   CRON_VIDEO:
     name: "看视频 cron"
-    description: "看视频得奖励脚本的触发时间（5 段标准 cron），默认每天 20:20 跑一次，每次循环 5 个视频"
+    description: "看视频得奖励脚本的触发时间（5 段标准 cron）。默认每天 20:20 跑一次；脚本会再随机延后 0～VIDEO_START_JITTER 秒才开始，避免天天同一秒出手。"
     default_value: "20 20 * * *"
 
   VIDEO_TIMEOUT:
     name: "看视频超时时间"
-    description: "看视频脚本单次运行超时（秒）"
+    description: "看视频脚本单次运行超时（秒）。要跑满 VIDEO_COUNT 个，建议 ≥ 数量×间隔+90 秒。"
     default_value: 300
+
+  VIDEO_COUNT:
+    name: "每次视频数"
+    description: "单次运行最多领几个视频奖励（1-10）。风控敏感就调小到 2；时间预算不够会自动减少并在通知里说明。"
+    options:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+    default_value: 3
+
+  VIDEO_INTERVAL:
+    name: "视频间隔（秒）"
+    description: "两次领取之间的基础间隔（20-180 秒），实际会再叠加 ±20% 随机抖动。原来是 8 秒连刷 5 个，最容易触发「次数过多」，建议 ≥ 45。"
+    default_value: 45
+
+  VIDEO_START_JITTER:
+    name: "开始前随机延迟（秒）"
+    description: "运行后先随机等 0 到该秒数再发第一个请求（0-600），避免固定在 cron 那一秒。"
+    default_value: 60
+
+  VIDEO_REAL_DEVICE:
+    name: "使用真实设备号"
+    description: "关闭（默认）时按账号生成固定伪设备号；开启则沿用抓包里的真实 uniquedeviceid（更真，但多账号同机时会共用一个设备号）。"
+    options:
+      - false
+      - true
+    default_value: false
+
+  VIDEO_COOLDOWN_HOURS:
+    name: "风控冷却时长（小时）"
+    description: "一旦收到「次数过多 / 频繁」类提示，本次立刻停止并冷却这么久，冷却期内定时任务直接跳过、不发任何请求。"
+    default_value: 6
 
 scriptings:
   - http_request:
@@ -82,9 +121,13 @@ scriptings:
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"
+        PM_VIDEO_COUNT: "{{{VIDEO_COUNT}}}"
+        PM_VIDEO_INTERVAL: "{{{VIDEO_INTERVAL}}}"
+        PM_START_JITTER: "{{{VIDEO_START_JITTER}}}"
+        PM_REAL_DEVICE: "{{{VIDEO_REAL_DEVICE}}}"
+        PM_COOLDOWN_HOURS: "{{{VIDEO_COOLDOWN_HOURS}}}"
       disabled: {{{VIDEO_DISABLED}}}
 
 mitm:
   hostnames:
     - api.pingmeapp.net
-
