@@ -21,7 +21,7 @@ compat_arguments_desc: >-
 # 本文件的 real_ip_domains 段由 sync.py 自动生成，请勿手改
 # （改了下次同步会被覆盖）。bypass_tunnel_proxy / rules / mitm 段是静态的，
 # 要改请改 sync.py 里的 BYPASS_GROUPS / PRIVATE_RULES / MITM_GROUPS。
-# 当前：绕过 41 条 · 真实 IP 135 条 · MITM 排除 12 条
+# 当前：绕过 41 条 · 真实 IP 125 条 · MITM 排除 12 条
 # ============================================================
 
 # ============================================================
@@ -186,7 +186,7 @@ rules:
 # 名单每天从上游聚合；银行 / 运营商 / 支付不在这里（它们要的是上面第 1 段）。
 # ============================================================
 real_ip_domains:
-  # ── 局域网 / 本地 / 内网命名：9 条
+  # ── 局域网 / 本地 / 内网命名：7 条
   - "*.home.arpa"
   - "*.ipv6.microsoft.com"
   - "*.lan"
@@ -194,8 +194,6 @@ real_ip_domains:
   - "*.localdomain"
   - "*.localhost"
   - "*.routerlogin.net"
-  - "localhost.sec.qq.com"
-  - "xbox.ipv6.microsoft.com"
 
   # ── 门户检测 · STUN · 主机联机（Nintendo / PlayStation / Xbox / Battle.net）：32 条
   - "*.accounts.nintendo.com"
@@ -231,20 +229,12 @@ real_ip_domains:
   - "resolver1.opendns.com"
   - "stun.l.google.com"
 
-  # ── NTP / 时间同步：14 条
-  - "*.ntp.org"
+  # ── NTP / 时间同步：6 条
   - "*.ntp.org.cn"
   - "*.pool.ntp.org"
   - "*.time.edu.cn"
-  - "ntp.aliyun.com"
-  - "ntp.ntsc.ac.cn"
-  - "ntp.tencent.com"
   - "pool.ntp.org"
-  - "time.android.com"
   - "time.apple.com"
-  - "time.asia.apple.com"
-  - "time.nist.gov"
-  - "time.windows.com"
   - "time1.cloud.tencent.com"
 
   # ── Apple 推送 / iCloud / iTunes：10 条
