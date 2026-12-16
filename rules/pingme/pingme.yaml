@@ -65,7 +65,7 @@ compat_arguments_schema:
 
   VIDEO_COUNT:
     name: "每次视频数"
-    description: "单次运行最多领几个视频奖励（1-10）。风控敏感就调小到 2；时间预算不够会自动减少并在通知里说明。"
+    description: "单次运行最多领几个视频奖励（1-5，默认 3）。风控敏感就调小到 2；时间预算不够会自动减少并在通知里说明。"
     options:
       - 1
       - 2
@@ -117,7 +117,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.2.1"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"

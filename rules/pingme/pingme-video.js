@@ -4,12 +4,15 @@
 @date 2026-11-13
 
 本脚本只做「看视频得奖励」循环，签到已拆到独立的 pingme-sign.js，各自独立 cron。
-v1.2.0 起按「像真人」的思路跑，降低风控触发率：
+v1.2.x 起按「像真人」的思路跑，降低风控触发率：
   单次数量默认 3（VIDEO_COUNT）、间隔默认 45 秒并叠加 ±20% 抖动（VIDEO_INTERVAL）、
   开始前随机延迟（VIDEO_START_JITTER）、设备号按账号稳定（VIDEO_REAL_DEVICE 可改用抓包真实设备号）、
   命中「次数过多 / 频繁」类提示立即停止并写冷却键，冷却期内不再发任何视频请求。
+v1.2.1 改用 Egern 官方脚本接口 export default async function(ctx)：
+  旧式全局写法在 Egern 里拿不到 ctx.env（v1.2.0 的模块设置项因此不生效，一律用默认 3 个 / 45 秒 / 300 秒），
+  现在设置项与超时都从 ctx.env 读取；同时对旧式 $httpClient/$persistentStore 引擎保留降级桥接。
 */
-const SCRIPT_VER = 'video-v1.2.0';
+const SCRIPT_VER = 'video-v1.2.1';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -28,24 +31,56 @@ const IPHONE_MODELS = ['iPhone14,3','iPhone13,3','iPhone15,3','iPhone16,1','iPho
 const CFN_VERS = ['1410.0.3','1494.0.7','1568.100.1','1209.1','1474.0.4','1568.200.2'];
 const DARWIN_VERS = ['22.6.0','23.5.0','23.6.0','24.0.0','22.4.0'];
 
-const $ = {
-  getdata(k) { try { return $persistentStore.read(k); } catch (e) { return null; } },
-  setdata(v, k) { try { return $persistentStore.write(v, k); } catch (e) { return false; } },
-  log(...a) { console.log(`[${NAME}] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); },
-  get(url, headers) {
-    return new Promise((resolve, reject) => {
-      try {
-        const seconds = Math.floor((stopAt - Date.now()) / 1000);
-        if (seconds < 2) return reject({ error: '本轮时间不足' });
-        $httpClient.get({ url, headers, timeout: Math.min(20, seconds) }, (err, resp, body) => {
-          if (err) return reject({ error: err.error || String(err) });
-          resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body });
+let CTX = null;
+let DONE_VALUE = {};
+
+// 旧式引擎（Surge/Loon 等没有 ctx 的宿主）降级：把旧全局对象包成 ctx 的形状
+function bridgeLegacyCtx(ctx) {
+  if (ctx && ctx.http && ctx.storage) return ctx;
+  if (typeof $httpClient === 'undefined' && typeof $persistentStore === 'undefined') return ctx || {};
+  return {
+    env: (typeof $environment !== 'undefined' && $environment) || {},
+    storage: {
+      get(k) { try { const v = $persistentStore.read(k); return v == null ? null : v; } catch (e) { return null; } },
+      set(k, v) { try { $persistentStore.write(String(v), k); } catch (e) {} }
+    },
+    http: {
+      get(url, opts) {
+        return new Promise((resolve, reject) => {
+          try {
+            const t = (opts && opts.timeout) || 20000;
+            $httpClient.get({ url, headers: (opts && opts.headers) || {}, timeout: Math.max(1, Math.round(t / 1000)) }, (err, resp, body) => {
+              if (err) return reject(new Error(err.error || String(err)));
+              resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, text: () => Promise.resolve(body) });
+            });
+          } catch (e) { reject(e); }
         });
-      } catch (e) { reject({ error: String(e) }); }
-    });
+      }
+    },
+    notify(o) { try { $notification.post((o && o.title) || '', (o && o.subtitle) || '', (o && o.body) || ''); } catch (e) {} }
+  };
+}
+
+const $ = {
+  getdata(k) { try { const v = CTX.storage.get(k); return v == null ? null : v; } catch (e) { return null; } },
+  setdata(v, k) { try { CTX.storage.set(k, v); return true; } catch (e) { return false; } },
+  log(...a) { try { console.log(`[${NAME}] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); } catch (e) {} },
+  async get(url, headers) {
+    const seconds = Math.floor((STOP_AT - Date.now()) / 1000);
+    if (seconds < 2) throw { error: '本轮时间不足' };
+    try {
+      const resp = await CTX.http.get(url, { headers, timeout: Math.min(20, seconds) * 1000 });
+      const status = (resp && (resp.status || resp.statusCode)) || 0;
+      const body = (resp && typeof resp.text === 'function')
+        ? await resp.text()
+        : (resp && typeof resp.json === 'function' ? JSON.stringify(await resp.json()) : '');
+      return { status, body };
+    } catch (e) {
+      throw { error: (e && (e.error || e.message)) || String(e) };
+    }
   },
-  msg(title, subtitle, body) { try { $notification.post(title, subtitle || '', body || ''); } catch (e) {} },
-  done(v) { try { $done(v || {}); } catch (e) {} }
+  msg(title, subtitle, body) { try { CTX.notify({ title, subtitle: subtitle || '', body: body || '' }); } catch (e) {} },
+  done(v) { DONE_VALUE = v || {}; }
 };
 
 /* ---------------- 签名与请求 ---------------- */
@@ -213,7 +248,8 @@ function getEmail(acc) {
 
 function verifiedWrite(key, value) {
   try {
-    return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
+    CTX.storage.set(key, value);
+    return CTX.storage.get(key) === value;
   } catch (_) { return false; }
 }
 
@@ -230,41 +266,54 @@ function checkedStore(raw) {
   return store;
 }
 
-const timeoutSources = [
-  typeof ctx !== 'undefined' && ctx && ctx.env,
-  typeof $env !== 'undefined' && $env,
-  typeof $environment !== 'undefined' && $environment
-];
-const timeoutSource = timeoutSources.find(source => source && source.PM_TIMEOUT != null && String(source.PM_TIMEOUT).trim());
+// 这些量在每次脚本被调用时（拿到 ctx 之后）才初始化
+let STOP_AT = 0;
+let BUDGET_SECONDS = 0;
+let VIDEO_COUNT = DEF_VIDEO_COUNT;
+let VIDEO_INTERVAL = DEF_VIDEO_INTERVAL;
+let START_JITTER = DEF_START_JITTER;
+let COOLDOWN_HOURS = 6;
+let USE_REAL_DEVICE = false;
 
-function envRaw(name) {
-  for (const source of timeoutSources) {
-    if (source && source[name] != null && String(source[name]).trim() !== '') return String(source[name]).trim();
+function envRaw(ctx, names) {
+  const env = (ctx && ctx.env) || {};
+  const list = Array.isArray(names) ? names : [names];
+  for (const name of list) {
+    const v = env[name];
+    if (v == null) continue;
+    const s = String(v).trim();
+    if (s !== '') return s;
   }
   return null;
 }
-function envNum(name, def, min, max) {
-  const raw = envRaw(name);
+function envNum(ctx, names, def, min, max) {
+  const raw = envRaw(ctx, names);
   if (raw == null) return def;
   const n = Number(raw);
   if (!Number.isFinite(n)) return def;
   return Math.min(max, Math.max(min, n));
 }
-function envFlag(name, def) {
-  const raw = envRaw(name);
+function envFlag(ctx, names, def) {
+  const raw = envRaw(ctx, names);
   if (raw == null) return def;
   return /^(1|true|yes|on|开|是)$/i.test(raw);
 }
 
-const configuredSeconds = timeoutSource ? Number(timeoutSource.PM_TIMEOUT) : 300;
-const budgetSeconds = Number.isFinite(configuredSeconds) && configuredSeconds > 0 ? configuredSeconds : 0;
-const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
-
-const VIDEO_COUNT = Math.round(envNum('PM_VIDEO_COUNT', DEF_VIDEO_COUNT, 1, 10));
-const VIDEO_INTERVAL = Math.round(envNum('PM_VIDEO_INTERVAL', DEF_VIDEO_INTERVAL, 20, 180));
-const START_JITTER = Math.round(envNum('PM_START_JITTER', DEF_START_JITTER, 0, 600));
-const COOLDOWN_HOURS = Math.round(envNum('PM_COOLDOWN_HOURS', 6, 1, 48));
-const USE_REAL_DEVICE = envFlag('PM_REAL_DEVICE', false);
+function initConfig(ctx) {
+  const rawTimeout = envRaw(ctx, ['PM_TIMEOUT', 'VIDEO_TIMEOUT']);
+  let seconds = 300;
+  if (rawTimeout != null) {
+    const n = Number(rawTimeout);
+    seconds = Number.isFinite(n) && n > 0 ? n : 0;   // 非正数 / 无效 → 0，主流程会拒跑
+  }
+  BUDGET_SECONDS = seconds;
+  STOP_AT = Date.now() + Math.max(0, seconds - 10) * 1000;
+  VIDEO_COUNT = Math.round(envNum(ctx, ['PM_VIDEO_COUNT', 'VIDEO_COUNT'], DEF_VIDEO_COUNT, 1, 10));
+  VIDEO_INTERVAL = Math.round(envNum(ctx, ['PM_VIDEO_INTERVAL', 'VIDEO_INTERVAL'], DEF_VIDEO_INTERVAL, 20, 180));
+  START_JITTER = Math.round(envNum(ctx, ['PM_START_JITTER', 'VIDEO_START_JITTER'], DEF_START_JITTER, 0, 600));
+  COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 1, 48));
+  USE_REAL_DEVICE = envFlag(ctx, ['PM_REAL_DEVICE', 'VIDEO_REAL_DEVICE'], false);
+}
 
 /* ---------------- 风控冷却 ---------------- */
 function loadCooldown() {
@@ -290,7 +339,7 @@ function fmtTime(ts) {
 
 function loadAccounts() {
   const out = { list: [] };
-  const raw = $persistentStore.read(STORE_KEY);
+  const raw = $.getdata(STORE_KEY);
   if (raw != null) {
     try {
       const store = checkedStore(raw);
@@ -349,7 +398,7 @@ function runAccount(acc) {
     const override = useFakeId ? fakeDeviceId : null;
     return $.get(buildUrl(path, acc.capture, override), headers).catch(err => {
       const m = (err && err.error) || '';
-      if (Date.now() + 4000 < stopAt && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
+      if (Date.now() + 4000 < STOP_AT && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
         return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1));
       }
       throw err;
@@ -366,7 +415,7 @@ function runAccount(acc) {
     function next() {
       if (i >= count || flag.risk) return Promise.resolve();
       const wait = nextWait();
-      if (Date.now() + wait + 2500 >= stopAt) {
+      if (Date.now() + wait + 2500 >= STOP_AT) {
         msgs.push('⏳ 本轮时间不足，提前结束。');
         return Promise.resolve();
       }
@@ -403,7 +452,7 @@ function runAccount(acc) {
   }
 
   const startWait = START_JITTER > 0
-    ? Math.max(0, Math.min(Math.floor(Math.random() * START_JITTER * 1000), stopAt - Date.now() - 90000))
+    ? Math.max(0, Math.min(Math.floor(Math.random() * START_JITTER * 1000), STOP_AT - Date.now() - 90000))
     : 0;
   if (startWait > 0) msgs.push(`🎲 随机延后 ${Math.round(startWait / 1000)} 秒开始`);
   return (startWait > 0 ? sleep(startWait) : Promise.resolve()).then(() => fetchApi('queryBalanceAndBonus', false)).then(res => {
@@ -414,7 +463,9 @@ function runAccount(acc) {
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
     const perVideoMs = VIDEO_INTERVAL * 1000;
-    const budgetFor = Math.floor((stopAt - Date.now() - 8000) / perVideoMs);
+    const availMs = STOP_AT - Date.now();
+    // 第 1 个视频只需 1.5 秒等待 + 2.5 秒余量，之后每个再等一个间隔
+    const budgetFor = availMs > 4000 ? 1 + Math.floor((availMs - 4000) / perVideoMs) : 0;
     const allowed = Math.max(1, Math.min(VIDEO_COUNT, budgetFor));
     if (allowed < VIDEO_COUNT) msgs.push(`⏳ 时间预算只够 ${allowed} 个视频（本次设置 ${VIDEO_COUNT} 个），可调高「看视频超时时间」或减少数量。`);
     return doVideoLoop(allowed);
@@ -454,7 +505,7 @@ async function main() {
     return $.done();
   }
 
-  if (budgetSeconds < 51) {
+  if (BUDGET_SECONDS < 51) {
     $.msg(NAME, '未开始', '当前超时设置过短，本轮未执行。请检查模块超时设置。');
     return $.done();
   }
@@ -463,7 +514,7 @@ async function main() {
   const texts = [];
   const dead = [];
   for (let i = 0; i < list.length; i++) {
-    if (Date.now() + 40000 >= stopAt) {
+    if (Date.now() + 40000 >= STOP_AT) {
       texts.push(`⏳ 时间不足，剩余 ${list.length - i} 个账号未开始：${list.slice(i).map(item => item.alias).join('、')}。`);
       break;
     }
@@ -485,8 +536,8 @@ async function main() {
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);
   }
 
-  let extra = '';
-  if (dead.length) extra = `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
+  let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒`;
+  if (dead.length) extra += `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
   if (riskHit) extra += `\n💡 建议：保持每天 2-3 个视频、间隔 45 秒以上；被限流后先停 1 天，下次运行会自动跳过。`;
   const heading = !started ? '未开始' : riskHit ? '触发限制' : started < list.length ? '部分执行' : '运行结果';
   $.msg(`${NAME} · ${heading}`, `已开始 ${started}/${list.length} 个账号`, texts.join('\n———\n') + extra);
@@ -494,8 +545,14 @@ async function main() {
   $.done();
 }
 
-main().catch(e => {
-  $.log('异常', String(e));
-  $.msg(`❌ ${NAME} 异常`, '', String(e));
-  $.done();
-});
+export default async function (ctx) {
+  CTX = bridgeLegacyCtx(ctx || {});
+  try {
+    initConfig(CTX);
+    await main();
+  } catch (e) {
+    $.log('异常', String(e));
+    $.msg(`❌ ${NAME} 异常`, '', String(e));
+  }
+  return DONE_VALUE;
+}
