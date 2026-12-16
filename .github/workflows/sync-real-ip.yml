@@ -65,8 +65,18 @@ jobs:
           if [ -n "$(git status --porcelain rules/real-ip-domains)" ]; then
             git add rules/real-ip-domains
             git commit -m "chore(real-ip): 跟随上游更新 $(date -u +%F)"
-            git push
-            echo "::notice::已同步上游更新"
+            # 并发提交会导致 non-fast-forward：rebase 后再推，最多 3 次（绝不 force）
+            for i in 1 2 3; do
+              if git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push; then
+                echo "::notice::已同步上游更新"
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              echo "第 $i 次推送失败，等待后重试"
+              sleep 5
+            done
+            echo "::error::推送连续失败（3 次），本次未发布"
+            exit 1
           else
             echo "上游无变化"
           fi
