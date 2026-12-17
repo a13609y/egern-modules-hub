@@ -238,6 +238,8 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
   // 没有顶层 field 4（多次抓包一致），因此剥掉它是安全的：有 4 才剥，没有原样放行。
   const __stripShortsAdCard = function (bytes) {
     if (!bytes || !bytes.length) return bytes;
+    // 只处理 protobuf：JSON 响应（网页版客户端）一律原样放行，避免把文本当 wire 格式解析
+    if (bytes[0] === 0x7b || bytes[0] === 0x5b) return bytes;  // 开头是 { 或 [
     const __rv = function (pos) {
       let v = 0, s = 0, c;
       do { c = bytes[pos.i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);

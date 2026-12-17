@@ -144,6 +144,20 @@ await t("截断/畸形字节：不抛错、不返回空 body", async () => {
   assert.ok(got.length > 0, "畸形输入不应把响应清空");
 });
 
+await t("JSON 响应（网页版客户端）原样放行，不被当成 protobuf 解析", async () => {
+  const json = new TextEncoder().encode('{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"AAA"}}}],"x":1}');
+  const out = await script(makeCtx(ITEM_URL, json));
+  const got = out && out.body instanceof Uint8Array ? out.body : json;
+  assert.deepStrictEqual(Array.from(got), Array.from(json), "JSON 响应被改动");
+});
+
+await t("JSON 数组开头（[）同样放行", async () => {
+  const arr = new TextEncoder().encode('[{"adSlots":[]}]');
+  const out = await script(makeCtx(ITEM_URL, arr));
+  const got = out && out.body instanceof Uint8Array ? out.body : arr;
+  assert.deepStrictEqual(Array.from(got), Array.from(arr), "数组型 JSON 被改动");
+});
+
 await t("剥两次结果稳定（幂等）", async () => {
   const first = await script(makeCtx(ITEM_URL, adBody));
   const second = await script(makeCtx(ITEM_URL, first.body));

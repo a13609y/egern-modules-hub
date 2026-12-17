@@ -106,6 +106,34 @@ YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为
 
 **尚未真机验证（如实标注）**：`dual-subs` 在 `http_response` 中发起的 `https://translate.googleapis.com` 请求是否始终可用；Egern 的 `Headers` 枚举能力（适配层已按 `get/getAll/has` 回探常见头名兜底）。
 
+### Shorts 应用推广广告卡：真机定位与剥离（本仓库补丁）
+
+竖屏里「赞助商广告 + 下载按钮」那种应用推广卡，**不在** `reel_watch_sequence` 的 `adClientParams.isAd`
+条目里——上游的 `removeShortsAds()` 只认 `isAd`，对这类广告完全无效（上游 `IBL3ND/js` 最新版同样如此）。
+
+2026-12-17 用只读探针（`diag/youtube-shorts-probe/`）在 YouTube iOS 官方 App 上取到真样本：
+
+| 响应 | 体量 | 顶层骨架 | 结论 |
+| --- | --- | --- | --- |
+| 广告那条 `reel/reel_item_watch` | 171 KB | `1[6,6,6,6,34] 3[1001] 4[1,2,4,9,10,11,15,21] 7:0 10[...] 12:0 21[...] 777[...]` | **有顶层 field 4**，其下 `4.9.{1,3,4,5,13,15}.3{1=1}` 是 adClientParams 形状 |
+| 正常短片的 `reel_item_watch` | 86–96 KB | `1[...] 3[...] 7:0 10[...] 12:0` | **没有 field 4** |
+
+因此修法是：接管 `reel/reel_item_watch`，**只丢顶层 field 4**，其余字段逐字节保留。
+因为正常响应根本没有该字段（多次抓包一致），剥离不影响正常播放；有 4 才剥、没有就原样放行。
+
+实现落在适配层（`ADAPTER_PRE`，不碰上游正文）：
+
+- `__stripShortsAdCard(bytes)`：wire 级解析，丢掉 `no === 4` 的 length-delimited 字段；
+  遇到未知 wire type、长度越界、非 protobuf（JSON 以 `{` / `[` 开头）一律**整包原样返回**，宁可不剥也不碰坏。
+- `__tryShortsAdCard()`：仅在 `reel_item_watch` 响应上生效，命中即 `finish({ body })` 并跳过上游（上游没有该路由）。
+- `youtube.single.response` 的 `match` 追加 `reel\/reel_item_watch`；`_assert_match()` 把它列进必检路由，
+  上游哪天改结构会直接失败而不是静默失效。
+- 回归：`node rules/youtube/test-shorts-adcard.mjs`（7 例：剥离、正常不碰、别的路由不碰、畸形输入、
+  JSON 放行 ×2、幂等），已接入 `scripts/check_all.sh`。
+- 性能：700 KB 响应剥离约 11–18 ms（预热后），实际广告响应 171 KB 约 4 ms。
+
+**真机反馈（2026-12-17）**：用户确认启用后竖屏广告卡消失。
+
 ### OAD 规则：唯一一处生成期特例（宽匹配 + 排除 initplayback 起播握手 + 空 404）
 
 上游 9 条改写里的第二条是针对 `googlevideo.com` 的 OAD 广告请求（上游 `f1987457` 一代为
@@ -217,6 +245,9 @@ YAML 侧的三处字段修正（全部以官方 `scriptings` / `rules` 文档为
 - 依赖 YouTube 内部 protobuf 接口（`youtubei/v1/*`），YouTube 改协议后上游需跟进；
   本仓库只做「解析 main → 按锁定的 SHA 拉取 → 原生化」，上游不更新则生成物不变（幂等）。
 - `nativeDownload` 仍是实验性的：未设置画质时按 720p，服务器端限制可能仍生效。
+- Shorts 广告剥离依赖「广告卡数据在 `reel_item_watch` 顶层 field 4、正常响应没有 4」这一观测；
+  YouTube 若把广告卡挪到别的字段或改由信息流下发，需要按 `diag/youtube-shorts-probe` 重新取样本再改。
+  另：`reel_watch_sequence` 里偶见 `noEP + 含「赞助」字样`的少数派条目，目前**不处理**（未证实是广告）。
 - 字幕翻译会把字幕文本发给 `translate.googleapis.com`（上游行为，未改动）。
 - 静态校验通过 ≠ 真机可用；本模块未做整模块真机回归（无设备）。已获得的真机反馈只有 OAD 规则这一项：
   「窄匹配 + 空 MP4」起播流畅但漏广告、「纯宽匹配 + 空 404」广告干净但起播卡，最终落地用户认可的折中
