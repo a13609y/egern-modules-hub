@@ -11,7 +11,7 @@ scriptings:
 - http_response:
     name: yt.shorts.probe
     match: ^https:\/\/(?:youtubei\.googleapis\.com|(?:www|m)\.youtube\.com)\/youtubei\/v1\/reel\/
-    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-shorts-probe/youtube-shorts-probe.js?v=3
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-shorts-probe/youtube-shorts-probe.js?v=4
     max_size: 20971520
     body_required: true
     binary_body: true

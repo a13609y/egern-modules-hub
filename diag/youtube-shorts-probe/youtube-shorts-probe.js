@@ -47,6 +47,7 @@ function reportFeed(bytes) {
   var entries = top.filter(function (f) { return f.no === 2 && f.wire === 2; }).map(function (f) { return f.data; });
   if (!entries.length) return "";
   var sigs = {}, order = [];
+  var detail = {};
   entries.forEach(function (entry, i) {
     var ef = fields(entry).map(function (f) { return f.no; });
     var ep = null, acp = "", ov = "", tag = hitLabels(entry);
@@ -67,6 +68,15 @@ function reportFeed(bytes) {
       }
     }
     var sig = "e[" + ef.join(",") + "]" + (ep ? " ep[" + ep.join(",") + "]" : " noEP") + acp + ov + tag;
+    if (!detail[sig]) {
+      // 少数派解剖：command 字段号 + 条目里的文字路径
+      var d = [];
+      var cmdField2 = fields(entry).filter(function (f) { return f.no === 1 && f.wire === 2; })[0];
+      if (cmdField2) d.push("cmd[" + fields(cmdField2.data).map(function (f) { return f.no + (f.wire === 0 ? "=" + f.num : ":" + f.wire); }).join(",") + "]");
+      var hs = findAdText(entry, "");
+      if (hs.length) d.push("str[" + hs.slice(0, 4).join(" | ") + "]");
+      detail[sig] = d.join(" ");
+    }
     sigs[sig] = sigs[sig] || { n: 0, idx: [] };
     sigs[sig].n++;
     if (sigs[sig].idx.length < 6) sigs[sig].idx.push(i);
@@ -74,7 +84,7 @@ function reportFeed(bytes) {
   });
   var names = Object.keys(sigs);
   if (names.length < 2) return "";   // 全部同签名 = 这批没广告，不打扰
-  return format(entries.length, sigs, order);
+  return format(entries.length, sigs, order, detail);
 }
 
 function feedJson(bytes) {
@@ -96,12 +106,13 @@ function feedJson(bytes) {
   return format(entries.length, sigs, order);
 }
 
-function format(n, sigs, order) {
+function format(n, sigs, order, detail) {
   var names = Object.keys(sigs), label = {};
   names.forEach(function (s, i) { label[s] = String.fromCharCode(65 + i); });
   var lines = ["n=" + n + " 种类=" + names.length];
   names.forEach(function (s) {
-    lines.push(label[s] + "×" + sigs[s].n + " [" + s + "] idx=" + sigs[s].idx.join("/"));
+    var extra = detail && detail[s] && sigs[s].n <= 2 ? "\n   ↳ " + detail[s] : "";
+    lines.push(label[s] + "×" + sigs[s].n + " [" + s + "] idx=" + sigs[s].idx.join("/") + extra);
   });
   lines.push("顺序=" + order.map(function (s) { return label[s]; }).join(""));
   return lines.join("\n");
@@ -163,6 +174,26 @@ function printable(b) {
     s += String.fromCharCode(c);
   }
   return s.length >= 4 ? s : null;
+}
+
+function asText(b) {
+  try { return new TextDecoder("utf-8", { fatal: false }).decode(b); } catch (e) { return printable(b) || ""; }
+}
+
+function findAdText(bytes, path) {
+  var out = [], fs = fields(bytes);
+  for (var i = 0; i < fs.length; i++) {
+    var f = fs[i];
+    if (f.wire !== 2) continue;
+    var p = path ? path + "." + f.no : String(f.no);
+    if (f.data.length >= 2 && f.data.length <= 300) {
+      var t = asText(f.data);
+      if (t && STR_RE.test(t)) { out.push(p + '="' + t.slice(0, 28) + '"'); continue; }
+    }
+    if (f.data.length > 1 && f.data.length < 4096) out = out.concat(findAdText(f.data, p));
+    if (out.length > 6) break;
+  }
+  return out;
 }
 
 function hitLabels(bytes) {
