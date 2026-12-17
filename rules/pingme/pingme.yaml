@@ -20,6 +20,7 @@ compat_arguments:
   INVITE_DISABLED: false
   VIDEO_POLICY: ""
   VIDEO_POLICY_FALLBACK: ""
+  VIDEO_IGNORE_ALLOW: false
 
 compat_arguments_schema:
   CAPTURE_DISABLED:
@@ -105,6 +106,14 @@ compat_arguments_schema:
     description: "看视频任务发请求时指定的出口策略/策略组名（如 Proxy、DIRECT，或你自己的策略组名）。留空 = 不指定，跟随 Egern 默认策略。"
     default_value: ""
 
+  VIDEO_IGNORE_ALLOW:
+    name: "忽略视频资格预判"
+    description: "开启后不看 queryBalanceAndBonus 返回的 isallowvideobonus，仍照常尝试领视频奖励（服务端预判不可领取时，用来验证是真领完了还是误判）。默认关。"
+    options:
+      - false
+      - true
+    default_value: false
+
   VIDEO_POLICY_FALLBACK:
     name: "出口回退策略"
     description: "主策略返回业务码 100008（出口被拒）时自动切到这个策略重试一次，并记住该账号以后直接用回退策略；留空 = 不回退。改了这个名字后旧记忆自动作废。"
@@ -146,7 +155,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.5.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.5.1"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"
@@ -157,6 +166,7 @@ scriptings:
         PM_COOLDOWN_HOURS: "{{{VIDEO_COOLDOWN_HOURS}}}"
         PM_POLICY: "{{{VIDEO_POLICY}}}"
         PM_POLICY_FALLBACK: "{{{VIDEO_POLICY_FALLBACK}}}"
+        PM_IGNORE_ALLOW: "{{{VIDEO_IGNORE_ALLOW}}}"
       disabled: {{{VIDEO_DISABLED}}}
 
 mitm:

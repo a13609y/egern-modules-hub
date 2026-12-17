@@ -38,6 +38,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pi
 | 关闭邀请码抓取 | 关 | 默认抓取；在 App 里打开一次邀请页面即可存下邀请码 |
 | 看视频出口策略 | 空 | 看视频任务用的出口策略/策略组名，如 `Proxy`、`DIRECT` 或你自己的策略组名；空 = 跟随 Egern 默认 |
 | 出口回退策略 | 空 | 主策略返回 100008（出口被拒）时切到这里重试一次并记住；空 = 不回退 |
+| 忽略视频资格预判 | 关 | 开启后不看 `isallowvideobonus`，照常尝试领视频（用来判断"今日不可领取"是真领完还是误判） |
 
 ## 看视频奖励为什么会被风控（v1.2.0 的调整）
 
@@ -83,6 +84,16 @@ v1.2.1 改为 Egern 官方接口 `export default async function (ctx)`：设置�
 - **邀请码回填失败记 7 天**（`pingme_invite_fail_v1`）：失败后 7 天内同一邀请码不再重试；成功会清掉失败记忆。
 - **签到不可签不一定是已签**（sign v2.3.0）：`isallowcheckin=false` 时只有原因文案是「已签」类才写当天暂停键；像「未满 24 小时」这种只跳过本轮，下个整点满 24 小时还能补签。
 - 超时 clamp 到 600 秒（Egern 脚本超时上限）；`VIDEO_COUNT` clamp 与设置项 1-5 对齐；同邮箱重复账号在视频/签到脚本加载时也会内存去重（不必等抓包脚本合并）；capture / invite 的 `script_url` 也带上了 `?v=` 版本号。
+
+## v1.5.1：看视频资格预判相关修正
+
+v1.5.0 引入的「`isallowvideobonus=false` 就不发视频请求」之后，服务端有时只返回 false 却没给 `notallowvideobonusreason`，通知里就显示我们兜底的「今日不可领取」。这一版：
+
+- 预判不可领取时，通知多打一行 `🔎 服务端字段：isallowvideobonus=false …`（把 `isallow*` / `notallow*reason` / `videobonus` 之类字段原样列出来），方便判断是真领完了还是别的状态。
+- 新设置「忽略视频资格预判」（`VIDEO_IGNORE_ALLOW`，默认关）：打开后不管 `isallowvideobonus`，照常尝试领视频奖励，用来验证是不是误判。
+- 撞风控后不再停整轮：只冷却撞风控的那个账号，其他账号继续跑（和 README 写法一致）。
+- 邀请码回填失败记忆改为**按账号**存（`pingme_invite_fail_v1` = `{账号id: {code, until}}`），一个账号失败不连累别的账号。
+- 均分预算低于 40 秒的账号不再勉强开始（通知写「均分后每账号只剩 N 秒」）；收尾余额查询剩余不到 6 秒就跳过，不再误报「网络请求失败」。
 
 ## v1.4.0：出口策略可指定，被拒自动回退
 
