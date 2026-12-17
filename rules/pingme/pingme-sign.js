@@ -7,8 +7,12 @@
 其他失败等下次定时触发再试。
 v2.1.1：运行前先看 queryBalanceAndBonus 的 isallowcheckin，明确 false 就不发 checkIn（省掉注定失败的请求），
   并按当天暂停该账号（第二天再检查）。
+v2.1.2：isallowcheckin 判定兼容 0 / "0" / "false" 写法。
+v2.2.0：改用 Egern 官方脚本接口 export default async function(ctx)（旧式全局写法在 Egern 里读不到 ctx.env，
+  SIGN_TIMEOUT 一直是默认 300 而不是设置值）；现在超时从 ctx.env 读，存储/请求/通知走 ctx.*，
+  对没有 ctx 的旧式引擎保留降级桥接。
 */
-const SCRIPT_VER = 'sign-v2.1.1';
+const SCRIPT_VER = 'sign-v2.2.0';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -19,29 +23,61 @@ const SECRET = '0fOiukQq7jXZV2GRi9LGlO';
 /* 服务端按 24 小时判定，本地闸门同样按 24 小时（不是自然日） */
 const INTERVAL_MS = 24 * 3600 * 1000;
 
-const $ = {
-  getdata(k) { try { return $persistentStore.read(k); } catch (e) { return null; } },
-  setdata(v, k) { try { return $persistentStore.write(v, k); } catch (e) { return false; } },
-  log(...a) { console.log(`[${NAME}] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); },
-  get(url, headers) {
-    return new Promise((resolve, reject) => {
-      try {
-        const seconds = Math.floor((stopAt - Date.now()) / 1000);
-        if (seconds < 2) return reject({ error: '本轮时间不足' });
-        $httpClient.get({ url, headers, timeout: Math.min(20, seconds) }, (err, resp, body) => {
-          if (err) return reject({ error: err.error || String(err) });
-          resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, body });
+let CTX = null;
+let DONE_VALUE = {};
+
+// 旧式引擎（Surge/Loon 等没有 ctx 的宿主）降级：把旧全局对象包成 ctx 的形状
+function bridgeLegacyCtx(ctx) {
+  if (ctx && ctx.http && ctx.storage) return ctx;
+  if (typeof $httpClient === 'undefined' && typeof $persistentStore === 'undefined') return ctx || {};
+  return {
+    env: (typeof $environment !== 'undefined' && $environment) || {},
+    storage: {
+      get(k) { try { const v = $persistentStore.read(k); return v == null ? null : v; } catch (e) { return null; } },
+      set(k, v) { try { $persistentStore.write(String(v), k); } catch (e) {} }
+    },
+    http: {
+      get(url, opts) {
+        return new Promise((resolve, reject) => {
+          try {
+            const t = (opts && opts.timeout) || 20000;
+            $httpClient.get({ url, headers: (opts && opts.headers) || {}, timeout: Math.max(1, Math.round(t / 1000)) }, (err, resp, body) => {
+              if (err) return reject(new Error(err.error || String(err)));
+              resolve({ status: (resp && (resp.status || resp.statusCode)) || 0, text: () => Promise.resolve(body) });
+            });
+          } catch (e) { reject(e); }
         });
-      } catch (e) { reject({ error: String(e) }); }
-    });
+      }
+    },
+    notify(o) { try { $notification.post((o && o.title) || '', (o && o.subtitle) || '', (o && o.body) || ''); } catch (e) {} }
+  };
+}
+
+const $ = {
+  getdata(k) { try { const v = CTX.storage.get(k); return v == null ? null : v; } catch (e) { return null; } },
+  setdata(v, k) { try { CTX.storage.set(k, v); return true; } catch (e) { return false; } },
+  log(...a) { try { console.log(`[${NAME}] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); } catch (e) {} },
+  async get(url, headers) {
+    const seconds = Math.floor((STOP_AT - Date.now()) / 1000);
+    if (seconds < 2) throw { error: '本轮时间不足' };
+    try {
+      const resp = await CTX.http.get(url, { headers, timeout: Math.min(20, seconds) * 1000 });
+      const status = (resp && (resp.status || resp.statusCode)) || 0;
+      const body = (resp && typeof resp.text === 'function')
+        ? await resp.text()
+        : (resp && typeof resp.json === 'function' ? JSON.stringify(await resp.json()) : '');
+      return { status, body };
+    } catch (e) {
+      throw { error: (e && (e.error || e.message)) || String(e) };
+    }
   },
-  msg(title, subtitle, body) { try { $notification.post(title, subtitle || '', body || ''); } catch (e) {} },
-  done(v) { try { $done(v || {}); } catch (e) {} }
+  msg(title, subtitle, body) { try { CTX.notify({ title, subtitle: subtitle || '', body: body || '' }); } catch (e) {} },
+  done(v) { DONE_VALUE = v || {}; }
 };
 
 /* ---------------- 时间判定：只有「确认成功时刻」才是依据 ---------------- */
 function loadOkMap() {
-  const raw = $persistentStore.read(LAST_OK_KEY);
+  const raw = $.getdata(LAST_OK_KEY);
   if (raw == null) return {};
   try {
     const obj = JSON.parse(raw);
@@ -219,7 +255,8 @@ function getEmail(acc) {
 
 function verifiedWrite(key, value) {
   try {
-    return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
+    CTX.storage.set(key, value);
+    return CTX.storage.get(key) === value;
   } catch (_) { return false; }
 }
 
@@ -236,18 +273,29 @@ function checkedStore(raw) {
   return store;
 }
 
-const timeoutSources = [
-  typeof ctx !== 'undefined' && ctx && ctx.env,
-  typeof $env !== 'undefined' && $env,
-  typeof $environment !== 'undefined' && $environment
-];
-const timeoutSource = timeoutSources.find(source => source && source.PM_TIMEOUT != null && String(source.PM_TIMEOUT).trim());
-const configuredSeconds = timeoutSource ? Number(timeoutSource.PM_TIMEOUT) : 300;
-const budgetSeconds = Number.isFinite(configuredSeconds) && configuredSeconds > 0 ? configuredSeconds : 0;
-const stopAt = Date.now() + Math.max(0, budgetSeconds - 10) * 1000;
+let STOP_AT = 0;
+let BUDGET_SECONDS = 0;
+
+function initConfig(ctx) {
+  const env = (ctx && ctx.env) || {};
+  let raw = null;
+  for (const name of ['PM_TIMEOUT', 'SIGN_TIMEOUT']) {
+    const v = env[name];
+    if (v == null) continue;
+    const s = String(v).trim();
+    if (s !== '') { raw = s; break; }
+  }
+  let seconds = 300;
+  if (raw != null) {
+    const n = Number(raw);
+    seconds = Number.isFinite(n) && n > 0 ? n : 0;   // 非正数 / 无效 → 0，主流程会拒跑
+  }
+  BUDGET_SECONDS = seconds;
+  STOP_AT = Date.now() + Math.max(0, seconds - 10) * 1000;
+}
 function loadAccounts() {
   const out = { store: null, list: [] };
-  const raw = $persistentStore.read(STORE_KEY);
+  const raw = $.getdata(STORE_KEY);
   if (raw != null) {
     try {
       const store = checkedStore(raw);
@@ -305,7 +353,7 @@ function signAccount(acc) {
     n = n || 1;
     return $.get(buildUrl(path, acc.capture), headers).catch(err => {
       const m = (err && err.error) || '';
-      if (Date.now() + 4000 < stopAt && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
+      if (Date.now() + 4000 < STOP_AT && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
         return sleep(1500).then(() => fetchApi(path, n + 1));
       }
       throw err;
@@ -320,7 +368,7 @@ function signAccount(acc) {
       if (d.retcode === 0) {
         const r0 = d.result || {};
         msgs.push(`💰 运行前余额：${r0.balance} Coins`);
-        if (r0.isallowcheckin === false) {
+        if (r0.isallowcheckin === false || r0.isallowcheckin === 0 || r0.isallowcheckin === '0' || r0.isallowcheckin === 'false') {
           allowCheckin = false;
           notAllowReason = String(r0.notallowcheckinreason || '今日不可签到');
         }
@@ -427,7 +475,7 @@ async function main() {
     return $.done();
   }
 
-  if (budgetSeconds < 19) {
+  if (BUDGET_SECONDS < 19) {
     $.msg(NAME, '未开始', '当前超时设置过短，本轮未执行。请检查模块超时设置。');
     return $.done();
   }
@@ -435,13 +483,13 @@ async function main() {
   const texts = [];
   const dead = [];
   for (let i = 0; i < pending.length; i++) {
-    if (Date.now() + 8000 >= stopAt) {
+    if (Date.now() + 8000 >= STOP_AT) {
       texts.push(`⏳ 时间不足，剩余 ${pending.length - i} 个账号未开始：${pending.slice(i).map(item => item.alias).join('、')}。`);
       break;
     }
     const acc = pending[i];
     const remaining = lastOkAt(acc.id) + INTERVAL_MS - Date.now();
-    if (remaining > 0 && Date.now() + remaining + 8000 < stopAt) await sleep(remaining + 50);
+    if (remaining > 0 && Date.now() + remaining + 8000 < STOP_AT) await sleep(remaining + 50);
     if (needWait(acc.id, Date.now())) {
       texts.push(`⏳ ${acc.alias}：距上次成功不足 24 小时，本轮剩余时间不足以等待，已跳过。`);
       continue;
@@ -466,8 +514,14 @@ async function main() {
   $.done();
 }
 
-main().catch(e => {
-  $.log('异常', String(e));
-  $.msg(`❌ ${NAME} 异常`, '', String(e));
-  $.done();
-});
+export default async function (ctx) {
+  CTX = bridgeLegacyCtx(ctx || {});
+  try {
+    initConfig(CTX);
+    await main();
+  } catch (e) {
+    $.log('异常', String(e));
+    $.msg(`❌ ${NAME} 异常`, '', String(e));
+  }
+  return DONE_VALUE;
+}

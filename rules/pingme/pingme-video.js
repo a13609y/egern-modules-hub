@@ -17,13 +17,14 @@ v1.3.0 合并第三方（ZenMoFeiShi/Qx）的两个优点：
 v1.4.0 出口策略可指定（设置项 VIDEO_POLICY / VIDEO_POLICY_FALLBACK）：
   请求带 policy 选项；若返回 retcode 100008，自动切到回退策略重试一次，并把这个账号记住用回退策略
   （回退策略名改了会自动作废记忆）。
+v1.4.1：撞风控后不再补发收尾请求（不调 setInviter、不再查最新余额）；isallow / canSetInviter 判定兼容 0、"false" 等写法。
 */
-const SCRIPT_VER = 'video-v1.4.0';
+const SCRIPT_VER = 'video-v1.4.1';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
 const SECRET = '0fOiukQq7jXZV2GRi9LGlO';
-const DEF_VIDEO_COUNT = 3;        // 单次运行领取次数上限（VIDEO_COUNT 可覆盖 1-10）
+const DEF_VIDEO_COUNT = 3;        // 单次运行领取次数上限（VIDEO_COUNT 可覆盖 1-5）
 const DEF_VIDEO_INTERVAL = 45;    // 两次领取的间隔秒数（VIDEO_INTERVAL 可覆盖 20-180），实际再加抖动
 const DEF_START_JITTER = 60;      // 开始时随机延迟的上限秒数（VIDEO_START_JITTER 0-600）
 const ACCOUNT_GAP = 3500;
@@ -419,6 +420,8 @@ function removeAccount(id) {
 }
 
 function isDeregistered(msg) { return typeof msg === 'string' && msg.indexOf('已被注销') !== -1; }
+function isFalseish(v) { return v === false || v === 0 || v === '0' || v === 'false'; }
+function isTruthyFlag(v) { return !(v == null || isFalseish(v)); }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 /* ---------------- 单账号视频奖励 ---------------- */
@@ -432,7 +435,7 @@ function runAccount(acc) {
   // 默认用「按账号稳定」的伪设备号；把「使用真实设备号」打开则沿用抓包里的 uniquedeviceid
   const fakeDeviceId = (USE_REAL_DEVICE && capturedDevice) ? capturedDevice : stableDeviceId(acc.id);
   const msgs = [];
-  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '', exitSwitched: false };
+  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '' };
 
   // 该账号之前切过回退出口、且回退策略名没变 → 直接用回退策略
   const exitState = loadExitState();
@@ -441,7 +444,12 @@ function runAccount(acc) {
   if (remembered) msgs.push(`🚪 出口：沿用上次的回退策略「${POLICY_FALLBACK}」`);
 
   function retcodeOf(res) {
-    try { const d = JSON.parse(res.body); return d && d.retcode; } catch (e) { return undefined; }
+    try {
+      const d = JSON.parse(res.body);
+      if (!d || d.retcode === undefined || d.retcode === null) return undefined;
+      const n = Number(d.retcode);
+      return Number.isFinite(n) ? n : d.retcode;
+    } catch (e) { return undefined; }
   }
 
   function fetchApi(path, useFakeId, n, extra) {
@@ -460,7 +468,6 @@ function runAccount(acc) {
       if (Date.now() + 9000 >= STOP_AT) return res;
       const from = policyInUse || '默认';
       policyInUse = POLICY_FALLBACK;
-      flag.exitSwitched = true;
       msgs.push(`🚪 出口：策略「${from}」被拒（${FALLBACK_CODE}），切到「${POLICY_FALLBACK}」重试`);
       const st = loadExitState();
       st[acc.id] = POLICY_FALLBACK;
@@ -525,16 +532,16 @@ function runAccount(acc) {
       if (d.retcode === 0) {
         const r0 = d.result || {};
         msgs.push(`💰 运行前余额：${r0.balance} Coins`);
-        if (r0.isallowvideobonus === false) {
+        if (isFalseish(r0.isallowvideobonus)) {
           flag.skipVideo = String(r0.notallowvideobonusreason || '今日不可领取');
           msgs.push(`ℹ️ 视频：${flag.skipVideo}，本轮不发视频请求。`);
         }
-        if (r0.canSetInviter === true) {
+        if (isTruthyFlag(r0.canSetInviter)) {
           const code = String($.getdata(INVITE_KEY) || '').trim();
           if (code) flag.inviterCode = code;
         }
       } else {
-        msgs.push(`⚠️ 查询：${d.retmsg}`);
+        msgs.push(`⚠️ 查询：${d.retmsg || `retcode ${d.retcode}`}`);
         if (isDeregistered(d.retmsg)) flag.deregistered = true;
       }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
@@ -548,7 +555,7 @@ function runAccount(acc) {
     if (allowed < VIDEO_COUNT) msgs.push(`⏳ 时间预算只够 ${allowed} 个视频（本次设置 ${VIDEO_COUNT} 个），可调高「看视频超时时间」或减少数量。`);
     return doVideoLoop(allowed);
   }).then(() => {
-    if (flag.deregistered) return null;
+    if (flag.deregistered || flag.risk) return null;
     if (!flag.inviterCode) return null;
     return fetchApi('setInviter', true, 1, { inviteCode: flag.inviterCode }).then(r => {
       try {
@@ -557,7 +564,7 @@ function runAccount(acc) {
       } catch (e) { msgs.push('🎁 邀请码：解析失败'); }
     }).catch(err => { msgs.push(`🎁 邀请码：${(err && err.error) || '请求失败'}`); });
   }).then(() => {
-    if (flag.deregistered || flag.skipVideo) return null;
+    if (flag.deregistered || flag.skipVideo || flag.risk) return null;
     return fetchApi('queryBalanceAndBonus', false);
   }).then(res => {
     if (res) {
