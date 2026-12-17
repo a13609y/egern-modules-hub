@@ -49,8 +49,14 @@ v1.7.2：
   - 账号多时不再「一个都不跑」：先按剩余时间算本轮能跑几个（每个至少 45 秒），跑不完的写进通知跳过；
     账号顺序按「天数 × 本轮容量」轮换（容量不足时才滑动，容量 >= 账号数时每天挪 1 位）。
   - 回退重试如果撞上网络错误（抛异常而非业务响应），把 policyInUse 恢复回切换前的策略（之前会留在新策略上）。
+v1.7.3：
+  - 回退重试的响应解析不了（非 JSON / 无 retcode，如 502 错误页）不再当成「出口正常」——必须拿到带 retcode 的
+    正常业务响应才写/清出口记忆，否则按「出口不行」处理（本次不改记忆）。
+  - 运行前余额查询命中风控文案（次数过多 / 频繁…）时也置 flag.risk：跳过本轮视频请求并写冷却，
+    不再先被拒了还去发一次 videoBonus。
+  - 容量公式把账号间 ACCOUNT_GAP 也算进去：fit = floor((剩余时间 + 3.5s) / (45s + 3.5s))。
 */
-const SCRIPT_VER = 'video-v1.7.2';
+const SCRIPT_VER = 'video-v1.7.3';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -568,13 +574,13 @@ function runAccount(acc) {
         policyInUse = back;
         msgs.push(`🚪 出口：回退策略「${from}」返回「${hit}」，切回主策略「${back || '默认'}」重试`);
         return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
-          if (!fallbackTrigger(res2)) {
+          if (!fallbackTrigger(res2) && retcodeOf(res2) !== undefined) {
             const st = loadExitState();
             if (st[acc.id]) { delete st[acc.id]; saveExitState(st); }
             msgs.push('🚪 出口：主策略恢复正常，已清除该账号的回退记忆');
           } else {
             bothDead = true;
-            msgs.push('🚪 出口：两条出口都不行，本次不再切换记忆');
+            msgs.push('🚪 出口：两条出口都不行（或响应异常），本次不再切换记忆');
           }
           return res2;
         }).catch(err => { policyInUse = prevPolicy; throw err; });
@@ -587,13 +593,13 @@ function runAccount(acc) {
       policyInUse = POLICY_FALLBACK;
       msgs.push(`🚪 出口：策略「${from}」返回「${hit}」，切到「${POLICY_FALLBACK}」重试`);
       return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
-        if (!fallbackTrigger(res2)) {
+        if (!fallbackTrigger(res2) && retcodeOf(res2) !== undefined) {
           const st = loadExitState();
           st[acc.id] = POLICY_FALLBACK;
           saveExitState(st);
         } else {
           bothDead = true;
-          msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样不行，本次不记住`);
+          msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样不行（或响应异常），本次不记住`);
         }
         return res2;
       }).catch(err => { policyInUse = prevPolicy; throw err; });
@@ -666,11 +672,14 @@ function runAccount(acc) {
           } else if (code) flag.inviterCode = code;
         }
       } else {
-        msgs.push(`⚠️ 查询：${d.retmsg || `retcode ${d.retcode}`}`);
-        if (isDeregistered(d.retmsg)) flag.deregistered = true;
+        const msg = String(d.retmsg || '');
+        msgs.push(`⚠️ 查询：${msg || `retcode ${d.retcode}`}`);
+        if (isDeregistered(msg)) flag.deregistered = true;
+        else if (RISK_PATTERN.test(msg)) flag.risk = msg;   // 查询阶段就被限流 → 别再去打 videoBonus
       }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
+    if (flag.risk) return null;
     const perVideoMs = VIDEO_INTERVAL * 1000;
     const availMs = STOP_AT - Date.now();
     // 第 1 个视频只需 1.5 秒等待 + 2.5 秒余量，之后每个再等一个间隔
@@ -763,7 +772,7 @@ async function main() {
   // 本轮最多能跑几个账号（每个至少 45 秒），跑不完的写进通知跳过
   const MIN_ACCOUNT_MS = 45000;
   const available = STOP_AT - Date.now();
-  const fit = Math.max(1, Math.floor(available / MIN_ACCOUNT_MS));
+  const fit = Math.max(1, Math.floor((available + ACCOUNT_GAP) / (MIN_ACCOUNT_MS + ACCOUNT_GAP)));
   const nList = active.length;
   let ordered = active;
   if (nList > 1) {
@@ -774,7 +783,9 @@ async function main() {
   const list = ordered.slice(0, Math.min(fit, nList));
   const skipped = ordered.slice(list.length);
   if (skipped.length) {
-    texts.push(`⏳ 本轮时间够跑 ${list.length} 个账号（每个约 ${Math.round(available / Math.min(fit, nList) / 1000)} 秒），其余 ${skipped.length} 个跳过、下次轮换轮到：${skipped.map(item => item.alias).join('、')}。`);
+    const slots = Math.min(fit, nList);
+    const perAccountSec = Math.round((available - (slots - 1) * ACCOUNT_GAP) / slots / 1000);
+    texts.push(`⏳ 本轮时间够跑 ${list.length} 个账号（每个约 ${perAccountSec} 秒），其余 ${skipped.length} 个跳过、下次轮换轮到：${skipped.map(item => item.alias).join('、')}。`);
   }
 
   for (let i = 0; i < list.length; i++) {
