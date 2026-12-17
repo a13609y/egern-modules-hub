@@ -92,6 +92,19 @@ function fields(b) {
   return out;
 }
 
+function hitLabels(bytes) {
+  var text = "";
+  try { text = new TextDecoder("utf-8").decode(bytes); } catch (e) {
+    for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  }
+  var hits = [];
+  if (/ponsored/i.test(text)) hits.push("SP");
+  if (/ｒ?dvertisement|advertise/i.test(text)) hits.push("AD");
+  if (/赞助|广告/.test(text)) hits.push("CN");
+  if (/isAd/.test(text)) hits.push("isAd");
+  return hits.length ? " !" + hits.join("+") : "";
+}
+
 function analyzeProto(bytes) {
   var top = fields(bytes);
   var entries = top.filter(function (f) { return f.no === 2 && f.wire === 2; }).map(function (f) { return f.data; });
@@ -101,7 +114,7 @@ function analyzeProto(bytes) {
   var sigs = {}, order = [];
   entries.forEach(function (entry, i) {
     var ef = fields(entry).map(function (f) { return f.no; });
-    var ep = null, acp = "";
+    var ep = null, acp = "", ov = "", tag = hitLabels(entry);
     var cmdField = fields(entry).filter(function (f) { return f.wire === 2; })[0];
     if (cmdField) {
       var cf = fields(cmdField.data);
@@ -114,9 +127,14 @@ function analyzeProto(bytes) {
           var af = fields(a.data);
           acp = " acp[" + af.map(function (f) { return f.no + (f.wire === 0 ? "=" + f.num : ""); }).join(",") + "]";
         }
+        var o = rf.filter(function (f) { return f.no === 6 && f.wire === 2; })[0];
+        if (o) {
+          var of2 = fields(o.data);
+          ov = " ov[" + of2.map(function (f) { return f.no; }).join(",") + "]";
+        }
       }
     }
-    var sig = "e[" + ef.join(",") + "]" + (ep ? " ep[" + ep.join(",") + "]" : " noEP") + acp;
+    var sig = "e[" + ef.join(",") + "]" + (ep ? " ep[" + ep.join(",") + "]" : " noEP") + acp + ov + tag;
     sigs[sig] = sigs[sig] || { n: 0, idx: [] };
     sigs[sig].n++;
     if (sigs[sig].idx.length < 6) sigs[sig].idx.push(i);
