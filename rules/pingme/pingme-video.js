@@ -33,8 +33,10 @@ v1.5.1：
 v1.6.0：实测 isallowvideobonus=false 且 notallowvideobonusreason 为空时，videoBonus 依然能成功领取（+0.004 Coins），
   这个字段不可靠 → 撤销「预判不可领取就不发请求」的拦截与「忽略资格预判」开关，恢复总是照常尝试；
   字段为 false 时只在通知里记一笔（带原因原文，空则写「空」）。
+v1.6.1：风控冷却记录改存「触发时刻」，是否仍在冷却按当前「冷却时长」设置动态算
+  （把 6 小时改成 1 小时，已有的冷却记录 1 小时后就会自动解除，不必等旧值走完）。
 */
-const SCRIPT_VER = 'video-v1.6.0';
+const SCRIPT_VER = 'video-v1.6.1';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -383,12 +385,19 @@ function loadCooldownMap() {
     return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
   } catch (e) { $.log('冷却键解析失败', String(e)); return {}; }
 }
+function cooldownUntil(rec) {
+  if (!rec) return 0;
+  if (Number.isFinite(Number(rec.at)) && Number(rec.at) > 0) return Number(rec.at) + Math.max(1, COOLDOWN_HOURS) * 3600 * 1000;
+  return Number(rec.until) > Date.now() ? Number(rec.until) : 0;
+}
 function activeCooldown(map, id) {
   const rec = map && map[id];
-  return rec && Number(rec.until) > Date.now() ? rec : null;
+  if (!rec) return null;
+  return cooldownUntil(rec) > Date.now() ? rec : null;
 }
 function saveCooldownFor(id, hours, reason) {
-  const payload = { until: Date.now() + hours * 3600 * 1000, hours, reason: String(reason || '').slice(0, 200) };
+  const at = Date.now();
+  const payload = { at, until: at + hours * 3600 * 1000, hours, reason: String(reason || '').slice(0, 200) };
   const map = loadCooldownMap();
   map[id] = payload;
   if (!verifiedWrite(COOLDOWN_KEY, JSON.stringify(map))) $.log('冷却键写入失败');
@@ -661,7 +670,7 @@ async function main() {
   const active = [];
   all.forEach(a => {
     const cd = activeCooldown(cdMap, a.id);
-    if (cd) cooling.push(`${a.alias}（冷却到 ${fmtTime(cd.until)}）`);
+    if (cd) cooling.push(`${a.alias}（冷却到 ${fmtTime(cooldownUntil(cd))}）`);
     else active.push(a);
   });
   if (!active.length) {
