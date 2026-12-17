@@ -30,8 +30,11 @@ v1.5.1：
   - 邀请码失败记忆按账号存（原来是全局的，一个账号绑定失败会连累别的账号）；
   - 均分预算不足 40 秒的账号不再勉强开始；收尾余额查询剩余不足 6 秒就跳过（避免误报"网络请求失败"）；
   - 服务端预判不可领取时，通知附上原始字段（isallow* / reason 等），并新增设置「忽略视频资格预判」用于强制尝试。
+v1.6.0：实测 isallowvideobonus=false 且 notallowvideobonusreason 为空时，videoBonus 依然能成功领取（+0.004 Coins），
+  这个字段不可靠 → 撤销「预判不可领取就不发请求」的拦截与「忽略资格预判」开关，恢复总是照常尝试；
+  字段为 false 时只在通知里记一笔（带原因原文，空则写「空」）。
 */
-const SCRIPT_VER = 'video-v1.5.1';
+const SCRIPT_VER = 'video-v1.6.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -300,7 +303,6 @@ let VIDEO_INTERVAL = DEF_VIDEO_INTERVAL;
 let START_JITTER = DEF_START_JITTER;
 let COOLDOWN_HOURS = 6;
 let USE_REAL_DEVICE = false;
-let IGNORE_ALLOW = false;   // VIDEO_IGNORE_ALLOW：忽略 isallowvideobonus 预判，照常尝试领视频
 let POLICY_PRIMARY = '';    // VIDEO_POLICY：主用出口策略；空 = 不指定，跟随 Egern 默认
 let POLICY_FALLBACK = '';   // VIDEO_POLICY_FALLBACK：主策略返回 100008 时切到这里
 
@@ -343,7 +345,6 @@ function initConfig(ctx) {
   START_JITTER = Math.round(envNum(ctx, ['PM_START_JITTER', 'VIDEO_START_JITTER'], DEF_START_JITTER, 0, 600));
   COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 1, 48));
   USE_REAL_DEVICE = envFlag(ctx, ['PM_REAL_DEVICE', 'VIDEO_REAL_DEVICE'], false);
-  IGNORE_ALLOW = envFlag(ctx, ['PM_IGNORE_ALLOW', 'VIDEO_IGNORE_ALLOW'], false);
   POLICY_PRIMARY = normalizePolicy(envRaw(ctx, ['PM_POLICY', 'VIDEO_POLICY']));
   POLICY_FALLBACK = normalizePolicy(envRaw(ctx, ['PM_POLICY_FALLBACK', 'VIDEO_POLICY_FALLBACK']));
 }
@@ -471,7 +472,7 @@ function runAccount(acc) {
   // 默认用「按账号稳定」的伪设备号；把「使用真实设备号」打开则沿用抓包里的 uniquedeviceid
   const fakeDeviceId = (USE_REAL_DEVICE && capturedDevice) ? capturedDevice : stableDeviceId(acc.id);
   const msgs = [];
-  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '' };
+  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, inviterCode: '' };
 
   // 该账号之前切过回退出口、且回退策略名没变 → 直接用回退策略
   const exitState = loadExitState();
@@ -572,17 +573,9 @@ function runAccount(acc) {
         const r0 = d.result || {};
         msgs.push(`💰 运行前余额：${r0.balance} Coins`);
         if (isFalseish(r0.isallowvideobonus)) {
+          // v1.6.0：该字段不可靠（实测 false + 原因为空时 videoBonus 仍成功），只记录、不拦截
           const reason = String(r0.notallowvideobonusreason || '').trim();
-          if (IGNORE_ALLOW) {
-            msgs.push(`ℹ️ 视频：服务端预判不可领取${reason ? `（${reason}）` : ''}，已按设置忽略、照常尝试。`);
-          } else {
-            flag.skipVideo = reason || '今日不可领取';
-            msgs.push(`ℹ️ 视频：${flag.skipVideo}，本轮不发视频请求。`);
-            // 附带服务端原始字段，便于判断到底是"今日已领完"还是别的状态
-            const dbg = Object.keys(r0).filter(k => /allow|reason|bonus|count|limit|video|times/i.test(k))
-              .map(k => `${k}=${JSON.stringify(r0[k])}`).join(' ');
-            if (dbg) msgs.push(`🔎 服务端字段：${dbg.slice(0, 300)}`);
-          }
+          msgs.push(`ℹ️ 视频：服务端 isallowvideobonus=false（原因「${reason || '空'}」），仍照常尝试。`);
         }
         if (isTruthyFlag(r0.canSetInviter)) {
           const code = String($.getdata(INVITE_KEY) || '').trim();
@@ -599,7 +592,6 @@ function runAccount(acc) {
       }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
-    if (flag.skipVideo) return null;
     const perVideoMs = VIDEO_INTERVAL * 1000;
     const availMs = STOP_AT - Date.now();
     // 第 1 个视频只需 1.5 秒等待 + 2.5 秒余量，之后每个再等一个间隔
@@ -627,7 +619,7 @@ function runAccount(acc) {
       } catch (e) { msgs.push('🎁 邀请码：解析失败'); }
     }).catch(err => { msgs.push(`🎁 邀请码：${(err && err.error) || '请求失败'}`); });
   }).then(() => {
-    if (flag.deregistered || flag.skipVideo || flag.risk) return null;
+    if (flag.deregistered || flag.risk) return null;
     if (STOP_AT - Date.now() < 6000) return null;   // 时间见底就不查了，别报假网络错误
     return fetchApi('queryBalanceAndBonus', false);
   }).then(res => {
@@ -736,7 +728,7 @@ async function main() {
   const exitInfo = POLICY_PRIMARY || POLICY_FALLBACK
     ? ` · 出口 ${POLICY_PRIMARY || '默认'}${POLICY_FALLBACK ? `（回退 ${POLICY_FALLBACK}）` : ''}`
     : '';
-  let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒${exitInfo}${IGNORE_ALLOW ? ' · 忽略资格预判' : ''}`;
+  let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒${exitInfo}`;
   if (jitterSec > 0) extra += `\n🎲 本轮随机延迟 ${jitterSec} 秒`;
   if (dead.length) extra += `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
   if (riskHit) extra += `\n💡 建议：保持每天 2-3 个视频、间隔 45 秒以上；被限流后先停 1 天，下次运行会自动跳过。`;

@@ -14,8 +14,11 @@ v2.2.0：改用 Egern 官方脚本接口 export default async function(ctx)（�
 v2.3.0：isallowcheckin=false 只在原因是「已签」类文案时才写当天暂停键（避免把"未满 24 小时"误判成今天不用签，
   导致当天晚些满足条件后漏签）；其他不可签原因只跳过本轮，下个整点再查。超时上限 clamp 600 秒；
   同邮箱重复账号在加载时去重（保留更新时间较新的）。
+v2.3.1：撤销 isallowcheckin 预判拦截——实测 queryBalanceAndBonus 里 isallowcheckin=false 且
+  notallowcheckinreason 为空时仍可正常签到（同 isallowvideobonus 一样不可靠），恢复总是直接发 checkIn；
+  字段为 false 时只在通知里记一笔。
 */
-const SCRIPT_VER = 'sign-v2.3.0';
+const SCRIPT_VER = 'sign-v2.3.1';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -107,13 +110,6 @@ function dayKey(nowMs) {
 
 function todayStoreKey(id) {
   return `pingme_sign_already_v1_${id}`;
-}
-
-function alreadySignedReason(message) {
-  const s = String(message || '').trim();
-  if (!s) return false;
-  if (alreadyToday(s)) return true;
-  return /(?:今天|今日)?已(?:经)?签(?:到过|到|过)?(?:了|$|[。！!，,\s])/.test(s) || /已(?:经)?签(?:到|过)/.test(s);
 }
 
 function alreadyToday(message) {
@@ -386,8 +382,6 @@ function signAccount(acc) {
     });
   }
 
-  let allowCheckin = null;
-  let notAllowReason = '';
   return fetchApi('queryBalanceAndBonus').then(res => {
     try {
       const d = JSON.parse(res.body);
@@ -395,8 +389,9 @@ function signAccount(acc) {
         const r0 = d.result || {};
         msgs.push(`💰 运行前余额：${r0.balance} Coins`);
         if (r0.isallowcheckin === false || r0.isallowcheckin === 0 || r0.isallowcheckin === '0' || r0.isallowcheckin === 'false') {
-          allowCheckin = false;
-          notAllowReason = String(r0.notallowcheckinreason || '今日不可签到');
+          // v2.3.1：该字段不可靠（实测 false 且原因为空时 checkIn 仍可成功），只记录、不拦截
+          const reason = String(r0.notallowcheckinreason || '').trim();
+          msgs.push(`ℹ️ 签到：服务端 isallowcheckin=false（原因「${reason || '空'}」），仍照常尝试。`);
         }
       } else {
         msgs.push(`⚠️ 查询：${d.retmsg}`);
@@ -404,16 +399,6 @@ function signAccount(acc) {
       }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
-    if (allowCheckin === false) {
-      if (alreadySignedReason(notAllowReason)) {
-        msgs.push(`ℹ️ 签到：${notAllowReason}，今天不再请求，明天再检查。`);
-        if (!verifiedWrite(todayStoreKey(acc.id), dayKey(Date.now()))) msgs.push('⚠️ 今日暂停记录保存失败，今天仍会每小时复查。');
-      } else {
-        // 例如"未满 24 小时"：不写当天暂停键，下个整点（满 24 小时后）还能再试
-        msgs.push(`ℹ️ 签到：${notAllowReason}，本轮跳过，下个整点再查。`);
-      }
-      return null;
-    }
     return fetchApi('checkIn');
   }).then(res => {
     if (!res) return null;

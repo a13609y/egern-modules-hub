@@ -38,7 +38,6 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pi
 | 关闭邀请码抓取 | 关 | 默认抓取；在 App 里打开一次邀请页面即可存下邀请码 |
 | 看视频出口策略 | 空 | 看视频任务用的出口策略/策略组名，如 `Proxy`、`DIRECT` 或你自己的策略组名；空 = 跟随 Egern 默认 |
 | 出口回退策略 | 空 | 主策略返回 100008（出口被拒）时切到这里重试一次并记住；空 = 不回退 |
-| 忽略视频资格预判 | 关 | 开启后不看 `isallowvideobonus`，照常尝试领视频（用来判断"今日不可领取"是真领完还是误判） |
 
 ## 看视频奖励为什么会被风控（v1.2.0 的调整）
 
@@ -68,12 +67,18 @@ v1.2.1 改为 Egern 官方接口 `export default async function (ctx)`：设置�
 
 对比了一份 QX 版脚本，它有两个我们原来没有的点，已合并进来：
 
-- **领取前先看资格**：`queryBalanceAndBonus` 的返回里有 `isallowvideobonus` / `isallowcheckin` 和原因字段。明确为 `false` 时就不再发 `videoBonus` / `checkIn`——省掉注定失败的请求（这类无效请求本身也可能被算进风控）。字段缺省时按老行为照常打。
-  - 看视频：`isallowvideobonus=false` → 通知写原因（如「今日视频奖励已领完」），本轮不发视频请求；
-  - 签到：`isallowcheckin=false` → 不发 `checkIn`，并按当天暂停该账号（写入 `pingme_sign_already_v1_<id>`），明天再检查。
+- **领取前先看资格**（⚠️ v1.6.0 已撤销：真机实测该字段为 false 且原因为空时，`videoBonus` 依然能领到奖励，见下方 v1.6.0）
 - **邀请码回填**：新增 `pingme-invite.js` 监听 `getInviteCode` 的响应，把 `result.inviteCode` 存进 `pingme_invite_code_v1`。看视频任务里若 `canSetInviter=true` 且本地有邀请码，会调用 `setInviter?inviteCode=...` 回填（成功/失败都写进通知）。
 
 我们保留的优势不变：风控识别+冷却、45 秒±20% 抖动、随机开始延迟、按账号稳定设备号、预算自适应、可配置开关。
+
+## v1.6.0：撤销 isallow 资格预判（该字段不可靠）
+
+真机两个截图对照的结论：
+
+- 预判为不可领时，`queryBalanceAndBonus` 返回 `isallowvideobonus=false`、`notallowvideobonusreason=""`（空）；同一账号打开「忽略资格预判」后直接请求 `videoBonus`，**成功领到 +0.004 Coins**。
+- 所以 `isallowvideobonus` 这个字段在"false 且原因为空"的情况下并不代表不能领，拿它当拦路条件会白白少领（签到那边 `isallowcheckin=false` 同理，会整天不签）。
+- v1.6.0 的动作：撤销“预判不可领取就不发请求”的拦截，删除「忽略视频资格预判」设置；恢复总是照常请求。字段为 false 时只在通知里记一行 `ℹ️ 视频：服务端 isallowvideobonus=false（原因「…」），仍照常尝试。`（签到脚本同理，`ℹ️ 签到：…`）。
 
 ## v1.5.0：多账号公平性 + 若干健壮性修复
 
@@ -89,8 +94,7 @@ v1.2.1 改为 Egern 官方接口 `export default async function (ctx)`：设置�
 
 v1.5.0 引入的「`isallowvideobonus=false` 就不发视频请求」之后，服务端有时只返回 false 却没给 `notallowvideobonusreason`，通知里就显示我们兜底的「今日不可领取」。这一版：
 
-- 预判不可领取时，通知多打一行 `🔎 服务端字段：isallowvideobonus=false …`（把 `isallow*` / `notallow*reason` / `videobonus` 之类字段原样列出来），方便判断是真领完了还是别的状态。
-- 新设置「忽略视频资格预判」（`VIDEO_IGNORE_ALLOW`，默认关）：打开后不管 `isallowvideobonus`，照常尝试领视频奖励，用来验证是不是误判。
+- （v1.6.0 已撤销）预判不可领取时的跳过逻辑和服务端字段打印见下方 v1.6.0。
 - 撞风控后不再停整轮：只冷却撞风控的那个账号，其他账号继续跑（和 README 写法一致）。
 - 邀请码回填失败记忆改为**按账号**存（`pingme_invite_fail_v1` = `{账号id: {code, until}}`），一个账号失败不连累别的账号。
 - 均分预算低于 40 秒的账号不再勉强开始（通知写「均分后每账号只剩 N 秒」）；收尾余额查询剩余不到 6 秒就跳过，不再误报「网络请求失败」。
