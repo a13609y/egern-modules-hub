@@ -36,8 +36,11 @@ v1.6.0：实测 isallowvideobonus=false 且 notallowvideobonusreason 为空时�
 v1.6.1：风控冷却记录改存「触发时刻」，是否仍在冷却按当前「冷却时长」设置动态算
   （把 6 小时改成 1 小时，已有的冷却记录 1 小时后就会自动解除，不必等旧值走完）。
 v1.6.2：冷却时长允许设 0 = 不冷却（记录不生效、也不写新记录），方便测试时立刻再跑。
+v1.7.0：出口回退的触发条件从「只有业务码 100008」扩成「100008 或 返回风控/限流文案（次数过多、频繁、稍后再试…）」，
+  比如主策略走 DIRECT、被服务端按 IP 拒了「您尝试的次数过多」时，自动切到回退策略（例如自己的代理）重试一次；
+  回退后拿到的响应不再命中这两个条件才记住该账号以后直接用回退策略。
 */
-const SCRIPT_VER = 'video-v1.6.2';
+const SCRIPT_VER = 'video-v1.7.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -501,6 +504,19 @@ function runAccount(acc) {
     } catch (e) { return undefined; }
   }
 
+  // 该不该换出口重试：业务码 100008（出口被拒）或 风控/限流类业务文案（如「您尝试的次数过多」）
+  function fallbackTrigger(res) {
+    const code = retcodeOf(res);
+    if (code === FALLBACK_CODE) return `业务码 ${FALLBACK_CODE}`;
+    if (code === 0 || code === undefined) return '';
+    try {
+      const d = JSON.parse(res.body);
+      const msg = String((d && d.retmsg) || '');
+      if (msg && RISK_PATTERN.test(msg)) return msg.replace(/\s+/g, ' ').slice(0, 60);
+    } catch (e) {}
+    return '';
+  }
+
   function fetchApi(path, useFakeId, n, extra) {
     n = n || 1;
     const override = useFakeId ? fakeDeviceId : null;
@@ -511,21 +527,22 @@ function runAccount(acc) {
       }
       throw err;
     }).then(res => {
-      if (retcodeOf(res) !== FALLBACK_CODE) return res;
-      // 出口被拒：有回退策略且当前不是回退策略 → 重试一次并记住
+      const hit = fallbackTrigger(res);
+      if (!hit) return res;
+      // 出口被拒 / 被风控文案：有回退策略且当前不是回退策略 → 重试一次并记住
       if (!POLICY_FALLBACK || policyInUse === POLICY_FALLBACK) return res;
       if (Date.now() + 9000 >= STOP_AT) return res;
       const from = policyInUse || '默认';
       policyInUse = POLICY_FALLBACK;
-      msgs.push(`🚪 出口：策略「${from}」被拒（${FALLBACK_CODE}），切到「${POLICY_FALLBACK}」重试`);
+      msgs.push(`🚪 出口：策略「${from}」返回「${hit}」，切到「${POLICY_FALLBACK}」重试`);
       return fetchApi(path, useFakeId, 1, extra).then(res2 => {
-        // 回退策略真的管用才记住；也 100008/失败就只试这一次
-        if (retcodeOf(res2) !== FALLBACK_CODE) {
+        // 回退策略真的管用（响应不再命中触发条件）才记住；否则只试这一次
+        if (!fallbackTrigger(res2)) {
           const st = loadExitState();
           st[acc.id] = POLICY_FALLBACK;
           saveExitState(st);
         } else {
-          msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样被拒，本次不记住`);
+          msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样不行，本次不记住`);
         }
         return res2;
       });
