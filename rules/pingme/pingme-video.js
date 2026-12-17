@@ -35,8 +35,9 @@ v1.6.0：实测 isallowvideobonus=false 且 notallowvideobonusreason 为空时�
   字段为 false 时只在通知里记一笔（带原因原文，空则写「空」）。
 v1.6.1：风控冷却记录改存「触发时刻」，是否仍在冷却按当前「冷却时长」设置动态算
   （把 6 小时改成 1 小时，已有的冷却记录 1 小时后就会自动解除，不必等旧值走完）。
+v1.6.2：冷却时长允许设 0 = 不冷却（记录不生效、也不写新记录），方便测试时立刻再跑。
 */
-const SCRIPT_VER = 'video-v1.6.1';
+const SCRIPT_VER = 'video-v1.6.2';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -345,7 +346,7 @@ function initConfig(ctx) {
   VIDEO_COUNT = Math.round(envNum(ctx, ['PM_VIDEO_COUNT', 'VIDEO_COUNT'], DEF_VIDEO_COUNT, 1, 5));
   VIDEO_INTERVAL = Math.round(envNum(ctx, ['PM_VIDEO_INTERVAL', 'VIDEO_INTERVAL'], DEF_VIDEO_INTERVAL, 20, 180));
   START_JITTER = Math.round(envNum(ctx, ['PM_START_JITTER', 'VIDEO_START_JITTER'], DEF_START_JITTER, 0, 600));
-  COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 1, 48));
+  COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 0, 48));
   USE_REAL_DEVICE = envFlag(ctx, ['PM_REAL_DEVICE', 'VIDEO_REAL_DEVICE'], false);
   POLICY_PRIMARY = normalizePolicy(envRaw(ctx, ['PM_POLICY', 'VIDEO_POLICY']));
   POLICY_FALLBACK = normalizePolicy(envRaw(ctx, ['PM_POLICY_FALLBACK', 'VIDEO_POLICY_FALLBACK']));
@@ -387,7 +388,9 @@ function loadCooldownMap() {
 }
 function cooldownUntil(rec) {
   if (!rec) return 0;
-  if (Number.isFinite(Number(rec.at)) && Number(rec.at) > 0) return Number(rec.at) + Math.max(1, COOLDOWN_HOURS) * 3600 * 1000;
+  const hrs = Number(COOLDOWN_HOURS);
+  if (!(hrs > 0)) return 0;   // 冷却时长设为 0 = 不冷却，旧记录也不生效
+  if (Number.isFinite(Number(rec.at)) && Number(rec.at) > 0) return Number(rec.at) + hrs * 3600 * 1000;
   return Number(rec.until) > Date.now() ? Number(rec.until) : 0;
 }
 function activeCooldown(map, id) {
@@ -726,8 +729,12 @@ async function main() {
       else texts.push('⚠️ 注销账号移除未确认');
     }
     if (r.flag.risk) {
-      const cd = saveCooldownFor(acc.id, COOLDOWN_HOURS, r.flag.risk);
-      texts.push(`🛡 触发风控限制「${r.flag.risk}」，该账号已停止并冷却到 ${fmtTime(cd.until)}（其他账号继续）`);
+      if (COOLDOWN_HOURS > 0) {
+        const cd = saveCooldownFor(acc.id, COOLDOWN_HOURS, r.flag.risk);
+        texts.push(`🛡 触发风控限制「${r.flag.risk}」，该账号已停止并冷却到 ${fmtTime(cd.until)}（其他账号继续）`);
+      } else {
+        texts.push(`🛡 触发风控限制「${r.flag.risk}」，该账号已停止本轮（冷却时长为 0，不记录）`);
+      }
       riskHit = true;
     }
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);

@@ -32,8 +32,8 @@ compat_arguments_schema:
     default_value: true
 
   PROBE_DISABLED:
-    name: "关闭 videoBonus 探针"
-    description: "默认开启本项（=不抓）。想排查「App 能看视频但脚本领不到」时把它关掉，然后在 App 里看一个视频：会弹出通知列出 App 真实 videoBonus 请求的全部参数与请求头名，用来和脚本拼的参数对比。"
+    name: "关闭接口探针"
+    description: "默认开启本项（=不抓）。排查时把它关掉：PingMe 调 api.pingmeapp.net/app/ 下任何接口都会弹通知（请求的路径、参数、头名，以及响应内容），用来看 App 看视频领奖励到底调了哪个接口、带了什么参数。抓完记得重新打开。"
     options:
       - true
       - false
@@ -106,7 +106,7 @@ compat_arguments_schema:
 
   VIDEO_COOLDOWN_HOURS:
     name: "风控冷却时长（小时）"
-    description: "一旦某个账号收到「次数过多 / 频繁」类提示，本次立刻停止，并按账号冷却这么久（其他账号不受影响）；冷却期内该账号直接跳过、不发任何请求。"
+    description: "某个账号收到「次数过多 / 频繁」类提示后按账号冷却这么久（其他账号不受影响），冷却期内跳过该账号。设 0 = 不冷却（测试用，撞风控也照常下次再跑）。"
     default_value: 6
 
   VIDEO_POLICY:
@@ -136,9 +136,17 @@ scriptings:
       disabled: {{{CAPTURE_DISABLED}}}
 
   - http_request:
-      name: "videoBonus 探针"
-      match: "^https://api[.]pingmeapp[.]net/app/videoBonus"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-probe.js?v=1.0.0"
+      name: "接口探针（请求）"
+      match: "^https://api[.]pingmeapp[.]net/app/"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-probe.js?v=1.1.0"
+      timeout: 10
+      disabled: {{{PROBE_DISABLED}}}
+
+  - http_response:
+      name: "接口探针（响应）"
+      match: "^https://api[.]pingmeapp[.]net/app/"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-probe.js?v=1.1.0"
+      body_required: true
       timeout: 10
       disabled: {{{PROBE_DISABLED}}}
 
@@ -162,7 +170,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.6.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.6.2"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"
