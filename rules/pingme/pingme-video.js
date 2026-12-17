@@ -11,8 +11,11 @@ v1.2.x 起按「像真人」的思路跑，降低风控触发率：
 v1.2.1 改用 Egern 官方脚本接口 export default async function(ctx)：
   旧式全局写法在 Egern 里拿不到 ctx.env（v1.2.0 的模块设置项因此不生效，一律用默认 3 个 / 45 秒 / 300 秒），
   现在设置项与超时都从 ctx.env 读取；同时对旧式 $httpClient/$persistentStore 引擎保留降级桥接。
+v1.3.0 合并第三方（ZenMoFeiShi/Qx）的两个优点：
+  1) 运行前先看 queryBalanceAndBonus 的 isallowvideobonus，明确 false 就不发视频请求（省掉注定失败的请求）；
+  2) 邀请码回填：canSetInviter 为 true 且本地有 pingme_invite_code_v1 时调用 setInviter。
 */
-const SCRIPT_VER = 'video-v1.2.1';
+const SCRIPT_VER = 'video-v1.3.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -22,6 +25,7 @@ const DEF_VIDEO_INTERVAL = 45;    // 两次领取的间隔秒数（VIDEO_INTERVA
 const DEF_START_JITTER = 60;      // 开始时随机延迟的上限秒数（VIDEO_START_JITTER 0-600）
 const ACCOUNT_GAP = 3500;
 const COOLDOWN_KEY = 'pingme_video_cooldown_v1';
+const INVITE_KEY = 'pingme_invite_code_v1';   // pingme-invite.js 抓到的邀请码
 // 只认「限流 / 风控」类提示，注意不要误伤「Missing param」「今日已领完」等业务提示
 const RISK_PATTERN = /次数过[多量]|过于频繁|操作频繁|请求频繁|频繁|稍后再试|请稍后|限流|风控/;
 
@@ -175,20 +179,21 @@ function parseRawQuery(url) {
   return rawMap;
 }
 
-function buildSignedParamsRaw(capture, overrideDeviceId) {
+function buildSignedParamsRaw(capture, overrideDeviceId, extra) {
   const params = {};
   Object.keys(capture.paramsRaw || {}).forEach(k => {
     if (k !== 'sign' && k !== 'signDate') params[k] = capture.paramsRaw[k];
   });
   if (overrideDeviceId && params.uniquedeviceid) params.uniquedeviceid = overrideDeviceId;
+  Object.keys(extra || {}).forEach(k => { params[k] = extra[k]; });
   params.signDate = getUTCSignDate();
   const signBase = Object.keys(params).sort().map(k => `${k}=${params[k]}`).join('&');
   params.sign = MD5(signBase + SECRET);
   return params;
 }
 
-function buildUrl(path, capture, overrideDeviceId) {
-  const params = buildSignedParamsRaw(capture, overrideDeviceId);
+function buildUrl(path, capture, overrideDeviceId, extra) {
+  const params = buildSignedParamsRaw(capture, overrideDeviceId, extra);
   const qs = Object.keys(params).map(k => `${k}=${encodeURIComponent(params[k])}`).join('&');
   return `https://api.pingmeapp.net/app/${path}?${qs}`;
 }
@@ -391,15 +396,15 @@ function runAccount(acc) {
   // 默认用「按账号稳定」的伪设备号；把「使用真实设备号」打开则沿用抓包里的 uniquedeviceid
   const fakeDeviceId = (USE_REAL_DEVICE && capturedDevice) ? capturedDevice : stableDeviceId(acc.id);
   const msgs = [];
-  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null };
+  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '' };
 
-  function fetchApi(path, useFakeId, n) {
+  function fetchApi(path, useFakeId, n, extra) {
     n = n || 1;
     const override = useFakeId ? fakeDeviceId : null;
-    return $.get(buildUrl(path, acc.capture, override), headers).catch(err => {
+    return $.get(buildUrl(path, acc.capture, override, extra), headers).catch(err => {
       const m = (err && err.error) || '';
       if (Date.now() + 4000 < STOP_AT && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
-        return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1));
+        return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1, extra));
       }
       throw err;
     });
@@ -458,10 +463,24 @@ function runAccount(acc) {
   return (startWait > 0 ? sleep(startWait) : Promise.resolve()).then(() => fetchApi('queryBalanceAndBonus', false)).then(res => {
     try {
       const d = JSON.parse(res.body);
-      if (d.retcode === 0) msgs.push(`💰 运行前余额：${d.result.balance} Coins`);
-      else { msgs.push(`⚠️ 查询：${d.retmsg}`); if (isDeregistered(d.retmsg)) flag.deregistered = true; }
+      if (d.retcode === 0) {
+        const r0 = d.result || {};
+        msgs.push(`💰 运行前余额：${r0.balance} Coins`);
+        if (r0.isallowvideobonus === false) {
+          flag.skipVideo = String(r0.notallowvideobonusreason || '今日不可领取');
+          msgs.push(`ℹ️ 视频：${flag.skipVideo}，本轮不发视频请求。`);
+        }
+        if (r0.canSetInviter === true) {
+          const code = String($.getdata(INVITE_KEY) || '').trim();
+          if (code) flag.inviterCode = code;
+        }
+      } else {
+        msgs.push(`⚠️ 查询：${d.retmsg}`);
+        if (isDeregistered(d.retmsg)) flag.deregistered = true;
+      }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
+    if (flag.skipVideo) return null;
     const perVideoMs = VIDEO_INTERVAL * 1000;
     const availMs = STOP_AT - Date.now();
     // 第 1 个视频只需 1.5 秒等待 + 2.5 秒余量，之后每个再等一个间隔
@@ -471,6 +490,15 @@ function runAccount(acc) {
     return doVideoLoop(allowed);
   }).then(() => {
     if (flag.deregistered) return null;
+    if (!flag.inviterCode) return null;
+    return fetchApi('setInviter', true, 1, { inviteCode: flag.inviterCode }).then(r => {
+      try {
+        const d = JSON.parse(r.body);
+        msgs.push(d.retcode === 0 ? '🎁 邀请码：回填成功' : `🎁 邀请码：${d.retmsg}`);
+      } catch (e) { msgs.push('🎁 邀请码：解析失败'); }
+    }).catch(err => { msgs.push(`🎁 邀请码：${(err && err.error) || '请求失败'}`); });
+  }).then(() => {
+    if (flag.deregistered || flag.skipVideo) return null;
     return fetchApi('queryBalanceAndBonus', false);
   }).then(res => {
     if (res) {

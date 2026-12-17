@@ -17,6 +17,7 @@ compat_arguments:
   VIDEO_START_JITTER: 60
   VIDEO_REAL_DEVICE: false
   VIDEO_COOLDOWN_HOURS: 6
+  INVITE_DISABLED: false
 
 compat_arguments_schema:
   CAPTURE_DISABLED:
@@ -97,6 +98,14 @@ compat_arguments_schema:
     description: "一旦收到「次数过多 / 频繁」类提示，本次立刻停止并冷却这么久，冷却期内定时任务直接跳过、不发任何请求。"
     default_value: 6
 
+  INVITE_DISABLED:
+    name: "关闭邀请码抓取"
+    description: "开启即不监听 getInviteCode 响应。默认关闭本项（=抓取邀请码），在 PingMe 里打开邀请页面一次即可把邀请码存下来，之后看视频任务会给能绑定邀请人的账号自动回填。"
+    options:
+      - true
+      - false
+    default_value: false
+
 scriptings:
   - http_request:
       name: "账号抓取"
@@ -105,10 +114,18 @@ scriptings:
       timeout: 10
       disabled: {{{CAPTURE_DISABLED}}}
 
+  - http_response:
+      name: "邀请码抓取"
+      match: "^https://api[.]pingmeapp[.]net/app/getInviteCode"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-invite.js"
+      body_required: true
+      timeout: 10
+      disabled: {{{INVITE_DISABLED}}}
+
   - schedule:
       name: "自动签到"
       cron: "{{{CRON_SIGN}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.1.1"
       timeout: {{{SIGN_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{SIGN_TIMEOUT}}}"
@@ -117,7 +134,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.2.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.3.0"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"

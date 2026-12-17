@@ -5,8 +5,10 @@
 
 签到成功保留 24 小时间隔；明确提示今日已签则按设备日期暂停该账号至次日。
 其他失败等下次定时触发再试。
+v2.1.1：运行前先看 queryBalanceAndBonus 的 isallowcheckin，明确 false 就不发 checkIn（省掉注定失败的请求），
+  并按当天暂停该账号（第二天再检查）。
 */
-const SCRIPT_VER = 'sign-v2.1.0';
+const SCRIPT_VER = 'sign-v2.1.1';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -310,13 +312,29 @@ function signAccount(acc) {
     });
   }
 
+  let allowCheckin = null;
+  let notAllowReason = '';
   return fetchApi('queryBalanceAndBonus').then(res => {
     try {
       const d = JSON.parse(res.body);
-      if (d.retcode === 0) msgs.push(`💰 运行前余额：${d.result.balance} Coins`);
-      else { msgs.push(`⚠️ 查询：${d.retmsg}`); if (isDeregistered(d.retmsg)) flag.deregistered = true; }
+      if (d.retcode === 0) {
+        const r0 = d.result || {};
+        msgs.push(`💰 运行前余额：${r0.balance} Coins`);
+        if (r0.isallowcheckin === false) {
+          allowCheckin = false;
+          notAllowReason = String(r0.notallowcheckinreason || '今日不可签到');
+        }
+      } else {
+        msgs.push(`⚠️ 查询：${d.retmsg}`);
+        if (isDeregistered(d.retmsg)) flag.deregistered = true;
+      }
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
+    if (allowCheckin === false) {
+      msgs.push(`ℹ️ 签到：${notAllowReason}，今天不再请求，明天再检查。`);
+      if (!verifiedWrite(todayStoreKey(acc.id), dayKey(Date.now()))) msgs.push('⚠️ 今日暂停记录保存失败，今天仍会每小时复查。');
+      return null;
+    }
     return fetchApi('checkIn');
   }).then(res => {
     if (!res) return null;

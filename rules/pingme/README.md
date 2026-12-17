@@ -8,15 +8,16 @@ PingMe 每日签到 + 看视频得奖励，两件事拆成两条独立定时任�
 https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme.yaml
 ```
 
-## 三个脚本
+## 四个脚本
 
 | 脚本 | 触发 | 作用 |
 | --- | --- | --- |
 | `pingme-capture.js` | `http_request` 抓 `api.pingmeapp.net/app/queryBalanceAndBonus` | 把账号参数存进 `pingme_accounts_v1`（多账号，同一账号重复抓只更新） |
+| `pingme-invite.js` | `http_response` 读 `api.pingmeapp.net/app/getInviteCode` | 把 `result.inviteCode` 存进 `pingme_invite_code_v1`，响应原样放行 |
 | `pingme-sign.js` | `schedule`（签到 cron） | 只做签到 |
 | `pingme-video.js` | `schedule`（看视频 cron） | 只做看视频得奖励（默认 3 个，间隔 45 秒起） |
 
-两个任务彻底分开：cron 各一个、开关各一个、失败互不影响。
+签到、看视频两个任务彻底分开：cron 各一个、开关各一个、失败互不影响。
 
 ## 模块设置项
 
@@ -29,11 +30,12 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pi
 | 签到超时 | 300 秒 | |
 | 看视频 cron | `20 20 * * *` | 每天 20:20 触发（脚本会再随机延后 0～60 秒才开始） |
 | 看视频超时 | 300 秒 | 要跑满设定数量，建议 ≥ 数量×间隔 + 90 秒 |
-| 每次视频数 | 3 | 1-10；预算不够会自动减少并在通知里说明 |
+| 每次视频数 | 3 | 1-5；预算不够会自动减少并在通知里说明 |
 | 视频间隔 | 45 秒 | 20-180；实际再叠加 ±20% 随机抖动 |
 | 开始前随机延迟 | 60 秒 | 0-600；避免每天都在同一秒出手 |
 | 使用真实设备号 | 关 | 关 = 按账号生成固定伪设备号；开 = 沿用抓包的 `uniquedeviceid` |
 | 风控冷却时长 | 6 小时 | 收到「次数过多 / 频繁」类提示后，冷却期内定时任务直接跳过 |
+| 关闭邀请码抓取 | 关 | 默认抓取；在 App 里打开一次邀请页面即可存下邀请码 |
 
 ## 看视频奖励为什么会被风控（v1.2.0 的调整）
 
@@ -59,6 +61,17 @@ v1.2.1 改为 Egern 官方接口 `export default async function (ctx)`：设置�
 
 看到这一行就能确认设置有没有被读到。
 
+## v1.3.0：吸收第三方（ZenMoFeiShi/Qx）的两个优点
+
+对比了一份 QX 版脚本，它有两个我们原来没有的点，已合并进来：
+
+- **领取前先看资格**：`queryBalanceAndBonus` 的返回里有 `isallowvideobonus` / `isallowcheckin` 和原因字段。明确为 `false` 时就不再发 `videoBonus` / `checkIn`——省掉注定失败的请求（这类无效请求本身也可能被算进风控）。字段缺省时按老行为照常打。
+  - 看视频：`isallowvideobonus=false` → 通知写原因（如「今日视频奖励已领完」），本轮不发视频请求；
+  - 签到：`isallowcheckin=false` → 不发 `checkIn`，并按当天暂停该账号（写入 `pingme_sign_already_v1_<id>`），明天再检查。
+- **邀请码回填**：新增 `pingme-invite.js` 监听 `getInviteCode` 的响应，把 `result.inviteCode` 存进 `pingme_invite_code_v1`。看视频任务里若 `canSetInviter=true` 且本地有邀请码，会调用 `setInviter?inviteCode=...` 回填（成功/失败都写进通知）。
+
+我们保留的优势不变：风控识别+冷却、45 秒±20% 抖动、随机开始延迟、按账号稳定设备号、预算自适应、可配置开关。
+
 想更自然一点，也可以开「使用真实设备号」（单账号用户），并把「每次视频数」降到 2、间隔留 60 秒。
 
 ## 开始使用（首次装模块）
@@ -72,6 +85,7 @@ v1.2.1 改为 Egern 官方接口 `export default async function (ctx)`：设置�
 - 从旧版升级请重新确认「禁用账号抓取」：旧键 CAPTURE_ENABLED 更名 CAPTURE_DISABLED，开启表示禁用。旧选项不会自动迁移，缺省禁用，已有显式设置优先。MITM 主机仍为 api.pingmeapp.net。
 - 看视频从 8 秒 5 个改为 45 秒 3 个后，单次收益次数变少；需要时在设置里把「每次视频数」调回 5 并把超时提到 400 秒以上。
 - 从 v1.2.0 升级到 v1.2.1 后，请在 Egern 里重新导入/刷新该模块以拿到新脚本（脚本 URL 已加 `?v=1.2.1` 穿透缓存）。
+- v1.3.0 新增「邀请码抓取」脚本与开关（默认开启抓取）。要拿邀请码：打开 MITM，在 PingMe 里进一次「邀请」页面，收到「✅ 邀请码已保存」即可；之后看视频任务会顺带回填。不想要可把「关闭邀请码抓取」打开。
 - 明确提示今天已经签到：若请求与回复跨设备日期，不暂停新一天；否则按设备日期暂停该账号，次日再检查；不虚构成功时间。真实成功保留 24 小时间隔，差 90 秒内等待到期复核；系统休眠或超出窗口仍可能顺延。其他失败下次定时触发再试。
 - 仅新仓库不存在时兼容旧单账号。仓库损坏时停止，不清空。保存、删除均回读确认。余额刷新错误不推翻已确认的签到。
 - 调度保留 10 秒收尾。旧引擎拿不到 PM_TIMEOUT 时按默认 300 秒计算。超时参数非正数或无效时停止。时间不足提前结束并列出未开始的账号，不能保证全部完成；未开始的账号不会在后台续跑。
