@@ -18,8 +18,15 @@ v1.4.0 出口策略可指定（设置项 VIDEO_POLICY / VIDEO_POLICY_FALLBACK）
   请求带 policy 选项；若返回 retcode 100008，自动切到回退策略重试一次，并把这个账号记住用回退策略
   （回退策略名改了会自动作废记忆）。
 v1.4.1：撞风控后不再补发收尾请求（不调 setInviter、不再查最新余额）；isallow / canSetInviter 判定兼容 0、"false" 等写法。
+v1.5.0 多账号公平性 + 健壮性：
+  - 随机延迟整轮只做一次（原来每个账号各睡一次，后面的账号轮不到）；
+  - 账号按日期轮换起点 + 按剩余账号数平分时间预算（每天都能轮到不同账号）；
+  - 风控冷却改为按账号记录（pingme_video_cooldown_v2），一个账号被限不再连累别人；
+  - 出口回退记忆改为「重试成功」后才写；
+  - 邀请码回填失败记 7 天，不再每轮重试；
+  - 超时 upper clamp 600 秒、VIDEO_COUNT clamp 1-5；同邮箱重复账号在加载时去重（保留更新时间较新的）。
 */
-const SCRIPT_VER = 'video-v1.4.1';
+const SCRIPT_VER = 'video-v1.5.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -28,7 +35,8 @@ const DEF_VIDEO_COUNT = 3;        // 单次运行领取次数上限（VIDEO_COUN
 const DEF_VIDEO_INTERVAL = 45;    // 两次领取的间隔秒数（VIDEO_INTERVAL 可覆盖 20-180），实际再加抖动
 const DEF_START_JITTER = 60;      // 开始时随机延迟的上限秒数（VIDEO_START_JITTER 0-600）
 const ACCOUNT_GAP = 3500;
-const COOLDOWN_KEY = 'pingme_video_cooldown_v1';
+const COOLDOWN_KEY = 'pingme_video_cooldown_v2';   // 按账号存冷却（旧 v1 的全局冷却键自然过期作废）
+const INVITE_FAIL_KEY = 'pingme_invite_fail_v1';   // 邀请码回填失败短期记忆
 const INVITE_KEY = 'pingme_invite_code_v1';   // pingme-invite.js 抓到的邀请码
 const EXIT_KEY = 'pingme_exit_policy_v1';     // 记录哪些账号已切到回退出口（值为回退策略名）
 const FALLBACK_CODE = 100008;                 // 业务码：出口被拒时服务端返回（QX 脚本同款判据）
@@ -321,9 +329,10 @@ function initConfig(ctx) {
     const n = Number(rawTimeout);
     seconds = Number.isFinite(n) && n > 0 ? n : 0;   // 非正数 / 无效 → 0，主流程会拒跑
   }
+  if (seconds > 600) seconds = 600;   // Egern 脚本超时上限 600 秒
   BUDGET_SECONDS = seconds;
   STOP_AT = Date.now() + Math.max(0, seconds - 10) * 1000;
-  VIDEO_COUNT = Math.round(envNum(ctx, ['PM_VIDEO_COUNT', 'VIDEO_COUNT'], DEF_VIDEO_COUNT, 1, 10));
+  VIDEO_COUNT = Math.round(envNum(ctx, ['PM_VIDEO_COUNT', 'VIDEO_COUNT'], DEF_VIDEO_COUNT, 1, 5));
   VIDEO_INTERVAL = Math.round(envNum(ctx, ['PM_VIDEO_INTERVAL', 'VIDEO_INTERVAL'], DEF_VIDEO_INTERVAL, 20, 180));
   START_JITTER = Math.round(envNum(ctx, ['PM_START_JITTER', 'VIDEO_START_JITTER'], DEF_START_JITTER, 0, 600));
   COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 1, 48));
@@ -357,26 +366,45 @@ function saveExitState(state) {
   if (!verifiedWrite(EXIT_KEY, JSON.stringify(state))) $.log('出口记忆写入失败');
 }
 
-/* ---------------- 风控冷却 ---------------- */
-function loadCooldown() {
+/* ---------------- 风控冷却（按账号） ---------------- */
+function loadCooldownMap() {
   try {
     const raw = $.getdata(COOLDOWN_KEY);
-    if (!raw) return null;
+    if (!raw) return {};
     const obj = JSON.parse(raw);
-    if (obj && Number(obj.until) > Date.now()) return obj;
-  } catch (e) { $.log('冷却键解析失败', String(e)); }
-  return null;
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch (e) { $.log('冷却键解析失败', String(e)); return {}; }
 }
-function saveCooldown(hours, reason) {
+function activeCooldown(map, id) {
+  const rec = map && map[id];
+  return rec && Number(rec.until) > Date.now() ? rec : null;
+}
+function saveCooldownFor(id, hours, reason) {
   const payload = { until: Date.now() + hours * 3600 * 1000, hours, reason: String(reason || '').slice(0, 200) };
-  if (!verifiedWrite(COOLDOWN_KEY, JSON.stringify(payload))) $.log('冷却键写入失败');
-  else $.log(`进入冷却 ${hours} 小时：${payload.reason}`);
+  const map = loadCooldownMap();
+  map[id] = payload;
+  if (!verifiedWrite(COOLDOWN_KEY, JSON.stringify(map))) $.log('冷却键写入失败');
+  else $.log(`账号 ${id} 进入冷却 ${hours} 小时：${payload.reason}`);
   return payload;
 }
 function fmtTime(ts) {
   const d = new Date(ts);
   const pad = n => String(n).padStart(2, '0');
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// 同一邮箱只跑一次：保留 updatedAt 较新的那条（抓包脚本以后会按邮箱合并入库）
+function dedupeByEmail(list) {
+  const seen = new Map();
+  const out = [];
+  list.forEach(item => {
+    const mail = String(item.email || '').trim().toLowerCase();
+    if (!mail) { out.push(item); return; }
+    if (!seen.has(mail)) { seen.set(mail, out.length); out.push(item); return; }
+    const pos = seen.get(mail);
+    if ((item.updatedAt || 0) > (out[pos].updatedAt || 0)) out[pos] = item;
+  });
+  return out;
 }
 
 function loadAccounts() {
@@ -387,10 +415,11 @@ function loadAccounts() {
       const store = checkedStore(raw);
       const accounts = store.accounts || {};
       const order = Array.isArray(store.order) ? store.order : Object.keys(accounts);
-      out.list = order.filter(id => accounts[id]).map((id, i) => ({
+      out.list = dedupeByEmail(order.filter(id => accounts[id]).map((id, i) => ({
         id, alias: accounts[id].alias || `账号${i + 1}`, email: getEmail(accounts[id]),
-        capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0
-      }));
+        capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0,
+        updatedAt: Number(accounts[id].updatedAt) || 0
+      })));
       return out;
     } catch (e) { throw Error('账号仓库异常，已停止；未回退旧账号。'); }
   }
@@ -469,10 +498,17 @@ function runAccount(acc) {
       const from = policyInUse || '默认';
       policyInUse = POLICY_FALLBACK;
       msgs.push(`🚪 出口：策略「${from}」被拒（${FALLBACK_CODE}），切到「${POLICY_FALLBACK}」重试`);
-      const st = loadExitState();
-      st[acc.id] = POLICY_FALLBACK;
-      saveExitState(st);
-      return fetchApi(path, useFakeId, 1, extra);
+      return fetchApi(path, useFakeId, 1, extra).then(res2 => {
+        // 回退策略真的管用才记住；也 100008/失败就只试这一次
+        if (retcodeOf(res2) !== FALLBACK_CODE) {
+          const st = loadExitState();
+          st[acc.id] = POLICY_FALLBACK;
+          saveExitState(st);
+        } else {
+          msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样被拒，本次不记住`);
+        }
+        return res2;
+      });
     });
   }
 
@@ -522,11 +558,7 @@ function runAccount(acc) {
     return next();
   }
 
-  const startWait = START_JITTER > 0
-    ? Math.max(0, Math.min(Math.floor(Math.random() * START_JITTER * 1000), STOP_AT - Date.now() - 90000))
-    : 0;
-  if (startWait > 0) msgs.push(`🎲 随机延后 ${Math.round(startWait / 1000)} 秒开始`);
-  return (startWait > 0 ? sleep(startWait) : Promise.resolve()).then(() => fetchApi('queryBalanceAndBonus', false)).then(res => {
+  return fetchApi('queryBalanceAndBonus', false).then(res => {
     try {
       const d = JSON.parse(res.body);
       if (d.retcode === 0) {
@@ -538,7 +570,11 @@ function runAccount(acc) {
         }
         if (isTruthyFlag(r0.canSetInviter)) {
           const code = String($.getdata(INVITE_KEY) || '').trim();
-          if (code) flag.inviterCode = code;
+          let fail = null;
+          try { fail = JSON.parse($.getdata(INVITE_FAIL_KEY) || 'null'); } catch (e) { fail = null; }
+          if (fail && fail.code === code && Number(fail.until) > Date.now()) {
+            msgs.push(`🎁 邀请码：上次回填失败，${fmtTime(fail.until)} 后再试（本次跳过）`);
+          } else if (code) flag.inviterCode = code;
         }
       } else {
         msgs.push(`⚠️ 查询：${d.retmsg || `retcode ${d.retcode}`}`);
@@ -560,7 +596,13 @@ function runAccount(acc) {
     return fetchApi('setInviter', true, 1, { inviteCode: flag.inviterCode }).then(r => {
       try {
         const d = JSON.parse(r.body);
-        msgs.push(d.retcode === 0 ? '🎁 邀请码：回填成功' : `🎁 邀请码：${d.retmsg}`);
+        if (d.retcode === 0) {
+          msgs.push('🎁 邀请码：回填成功');
+          verifiedWrite(INVITE_FAIL_KEY, JSON.stringify({ code: flag.inviterCode, until: 0 }));
+        } else {
+          msgs.push(`🎁 邀请码：${d.retmsg || `retcode ${d.retcode}`}（7 天内不再重试）`);
+          verifiedWrite(INVITE_FAIL_KEY, JSON.stringify({ code: flag.inviterCode, until: Date.now() + 7 * 86400000, reason: String(d.retmsg || '') }));
+        }
       } catch (e) { msgs.push('🎁 邀请码：解析失败'); }
     }).catch(err => { msgs.push(`🎁 邀请码：${(err && err.error) || '请求失败'}`); });
   }).then(() => {
@@ -582,13 +624,8 @@ function runAccount(acc) {
 
 /* ---------------- 主流程 ---------------- */
 async function main() {
-  const cd = loadCooldown();
-  if (cd) {
-    $.log(`${SCRIPT_VER} 处于风控冷却，本轮跳过：到 ${fmtTime(cd.until)}（${cd.reason || '无原因'}）`);
-    return $.done();
-  }
-  const { list } = loadAccounts();
-  if (!list.length) {
+  const all = loadAccounts().list;
+  if (!all.length) {
     const key = 'pingme_empty_notice_v1';
     const date = new Date(Date.now());
     const today = `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
@@ -603,41 +640,83 @@ async function main() {
     $.msg(NAME, '未开始', '当前超时设置过短，本轮未执行。请检查模块超时设置。');
     return $.done();
   }
+
+  // 过滤掉还在风控冷却中的账号
+  const cdMap = loadCooldownMap();
+  const cooling = [];
+  const active = [];
+  all.forEach(a => {
+    const cd = activeCooldown(cdMap, a.id);
+    if (cd) cooling.push(`${a.alias}（冷却到 ${fmtTime(cd.until)}）`);
+    else active.push(a);
+  });
+  if (!active.length) {
+    $.log(`${SCRIPT_VER} 全部 ${all.length} 个账号在风控冷却中，本轮跳过`);
+    return $.done();
+  }
+  // 账号顺序按日期轮换，避免每天被跳过的都是同一批
+  let list = active;
+  if (list.length > 1) {
+    const rot = Math.floor(Date.now() / 86400000) % list.length;
+    if (rot > 0) list = list.slice(rot).concat(list.slice(0, rot));
+  }
+
+  // 整轮只做一次随机延迟，待在第一个账号之前
+  let jitterSec = 0;
+  if (START_JITTER > 0) {
+    const firstWait = Math.max(0, Math.min(Math.floor(Math.random() * START_JITTER * 1000), STOP_AT - Date.now() - 90000));
+    jitterSec = Math.round(firstWait / 1000);
+    if (firstWait > 0) await sleep(firstWait);
+  }
+
   let started = 0;
   let riskHit = false;
   const texts = [];
   const dead = [];
+  const fullStopAt = STOP_AT;
   for (let i = 0; i < list.length; i++) {
-    if (Date.now() + 40000 >= STOP_AT) {
-      texts.push(`⏳ 时间不足，剩余 ${list.length - i} 个账号未开始：${list.slice(i).map(item => item.alias).join('、')}。`);
+    const left = list.length - i;
+    const remaining = fullStopAt - Date.now();
+    if (remaining < 25000) {
+      texts.push(`⏳ 时间不足，剩余 ${left} 个账号未开始：${list.slice(i).map(item => item.alias).join('、')}。`);
       break;
     }
+    // 按剩余账号数平分时间预算，保证后面的账号也有一份
+    const share = Math.floor(remaining / left);
+    STOP_AT = Math.min(fullStopAt, Date.now() + share);
     const acc = list[i];
     started++;
-    const tag = `【账号${i + 1}/${list.length} ${acc.alias}】` + (acc.email ? `\n📧 ${acc.email}` : '');
-    const r = await runAccount(acc);
+    const tag = `【账号${started}/${list.length} ${acc.alias}】` + (acc.email ? `\n📧 ${acc.email}` : '');
+    let r;
+    try {
+      r = await runAccount(acc);
+    } finally {
+      STOP_AT = fullStopAt;
+    }
     texts.push(tag + '\n' + r.msgs.join('\n'));
     if (r.flag.deregistered) {
       if (removeAccount(acc.id)) dead.push(acc.alias);
       else texts.push('⚠️ 注销账号移除未确认');
     }
     if (r.flag.risk) {
-      const cd = saveCooldown(COOLDOWN_HOURS, r.flag.risk);
-      texts.push(`🛡 触发风控限制「${r.flag.risk}」，已停掉本轮剩余视频，冷却到 ${fmtTime(cd.until)}`);
+      const cd = saveCooldownFor(acc.id, COOLDOWN_HOURS, r.flag.risk);
+      texts.push(`🛡 触发风控限制「${r.flag.risk}」，已停掉本轮剩余视频；该账号冷却到 ${fmtTime(cd.until)}`);
       riskHit = true;
       break;
     }
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);
   }
 
+  if (cooling.length) texts.unshift(`⏳ 冷却中跳过：${cooling.join('、')}`);
   const exitInfo = POLICY_PRIMARY || POLICY_FALLBACK
     ? ` · 出口 ${POLICY_PRIMARY || '默认'}${POLICY_FALLBACK ? `（回退 ${POLICY_FALLBACK}）` : ''}`
     : '';
   let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒${exitInfo}`;
+  if (jitterSec > 0) extra += `\n🎲 本轮随机延迟 ${jitterSec} 秒`;
   if (dead.length) extra += `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
   if (riskHit) extra += `\n💡 建议：保持每天 2-3 个视频、间隔 45 秒以上；被限流后先停 1 天，下次运行会自动跳过。`;
   const heading = !started ? '未开始' : riskHit ? '触发限制' : started < list.length ? '部分执行' : '运行结果';
-  $.msg(`${NAME} · ${heading}`, `已开始 ${started}/${list.length} 个账号`, texts.join('\n———\n') + extra);
+  $.msg(`${NAME} · ${heading}`, `已开始 ${started}/${list.length} 个可执行账号` + (cooling.length ? `（另 ${cooling.length} 个冷却中）` : ''), texts.join('\n———\n') + extra);
   $.log(`${SCRIPT_VER} 结束`);
   $.done();
 }

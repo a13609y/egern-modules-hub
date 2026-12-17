@@ -53,7 +53,7 @@ compat_arguments_schema:
 
   SIGN_TIMEOUT:
     name: "签到超时时间"
-    description: "签到脚本单次运行超时（秒）"
+    description: "签到脚本单次运行超时（秒），上限 600（Egern 脚本超时上限）"
     default_value: 300
 
   CRON_VIDEO:
@@ -63,7 +63,7 @@ compat_arguments_schema:
 
   VIDEO_TIMEOUT:
     name: "看视频超时时间"
-    description: "看视频脚本单次运行超时（秒）。要跑满 VIDEO_COUNT 个，建议 ≥ 数量×间隔+90 秒。"
+    description: "看视频脚本单次运行超时（秒），上限 600。要跑满 VIDEO_COUNT 个，建议 ≥ 数量×间隔+90 秒；多账号会按剩余账号数平分这段时间。"
     default_value: 300
 
   VIDEO_COUNT:
@@ -84,7 +84,7 @@ compat_arguments_schema:
 
   VIDEO_START_JITTER:
     name: "开始前随机延迟（秒）"
-    description: "运行后先随机等 0 到该秒数再发第一个请求（0-600），避免固定在 cron 那一秒。"
+    description: "整轮运行只随机等一次 0 到该秒数（在第一个账号之前），避免固定在 cron 那一秒；账号之间不再各自延迟。"
     default_value: 60
 
   VIDEO_REAL_DEVICE:
@@ -97,7 +97,7 @@ compat_arguments_schema:
 
   VIDEO_COOLDOWN_HOURS:
     name: "风控冷却时长（小时）"
-    description: "一旦收到「次数过多 / 频繁」类提示，本次立刻停止并冷却这么久，冷却期内定时任务直接跳过、不发任何请求。"
+    description: "一旦某个账号收到「次数过多 / 频繁」类提示，本次立刻停止，并按账号冷却这么久（其他账号不受影响）；冷却期内该账号直接跳过、不发任何请求。"
     default_value: 6
 
   VIDEO_POLICY:
@@ -122,14 +122,14 @@ scriptings:
   - http_request:
       name: "账号抓取"
       match: "^https://api[.]pingmeapp[.]net/app/queryBalanceAndBonus"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-capture.js"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-capture.js?v=1.2.0"
       timeout: 10
       disabled: {{{CAPTURE_DISABLED}}}
 
   - http_response:
       name: "邀请码抓取"
       match: "^https://api[.]pingmeapp[.]net/app/getInviteCode"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-invite.js"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-invite.js?v=1.0.0"
       body_required: true
       timeout: 10
       disabled: {{{INVITE_DISABLED}}}
@@ -137,7 +137,7 @@ scriptings:
   - schedule:
       name: "自动签到"
       cron: "{{{CRON_SIGN}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.2.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.3.0"
       timeout: {{{SIGN_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{SIGN_TIMEOUT}}}"
@@ -146,7 +146,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.4.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.5.0"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"

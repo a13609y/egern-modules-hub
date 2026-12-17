@@ -5,8 +5,11 @@
 
 由 PingMe.yaml 的 http_request 调用，抓 api.pingmeapp.net/app/queryBalanceAndBonus 的请求，
 把 query 参数 + 请求头存进 pingme_accounts_v1（多账号仓库），供 pingme-sign.js / pingme-video.js 使用。
+v1.2.0 账号 ID 改用邮箱：有 email 参数时按邮箱归一化后的 md5 做 ID（并复用已有同邮箱记录的 ID），
+  没有 email 才退回参数指纹；入库时顺手把同邮箱的旧重复记录合并（保留 updatedAt 较新的一条）。
+  原因：旧指纹把 version / uniquedeviceid 都算进去了，App 升级或设备号变化就会把同一账号再入库一次。
 */
-const SCRIPT_VER = 'capture-v1.1.0';
+const SCRIPT_VER = 'capture-v1.2.0';
 const NAME = 'PingMe抓包';
 const STORE_KEY = 'pingme_accounts_v1';
 
@@ -123,6 +126,44 @@ function fingerprintOf(paramsRaw) {
   return MD5(base).slice(0, 12);
 }
 
+// 邮箱归一化：decode → 去空白 → 小写；空串表示没有邮箱
+function normalizeEmail(raw) {
+  let s = String(raw == null ? '' : raw);
+  try { s = decodeURIComponent(s); } catch (e) {}
+  return s.trim().toLowerCase();
+}
+function emailId(email) {
+  return MD5('email|' + email).slice(0, 12);
+}
+// 合并同邮箱的旧重复记录（保留 updatedAt 较新的一条），返回合并后的 store
+function dedupeStoreByEmail(store) {
+  const accounts = store.accounts || {};
+  const keepByMail = new Map();
+  const drop = new Set();
+  Object.keys(accounts).forEach(id => {
+    const rec = accounts[id];
+    const mail = normalizeEmail(rec && (rec.email || (rec.capture && rec.capture.paramsRaw && rec.capture.paramsRaw.email)));
+    if (!rec) { drop.add(id); return; }
+    if (!mail) return;
+    rec.email = rec.email || mail;   // 补上旧记录缺的 email 字段（去重用）
+    const prev = keepByMail.get(mail);
+    if (!prev) { keepByMail.set(mail, id); return; }
+    const prevRec = accounts[prev];
+    if ((Number(rec.updatedAt) || 0) > (Number(prevRec.updatedAt) || 0)) {
+      drop.add(prev);
+      keepByMail.set(mail, id);
+    } else {
+      drop.add(id);
+    }
+  });
+  if (!drop.size) return { store, merged: 0 };
+  const order = (store.order || []).filter(id => !drop.has(id));
+  drop.forEach(id => { delete accounts[id]; });
+  store.accounts = accounts;
+  store.order = order;
+  return { store, merged: drop.size };
+}
+
 function verifiedWrite(key, value) {
   try {
     return $persistentStore.write(value, key) !== false && $persistentStore.read(key) === value;
@@ -164,36 +205,46 @@ function loadStore() {
     $.msg(NAME, '账号仓库无法读取', '已停止写入，请检查原数据。');
     return $.done({});
   }
-  const fp = fingerprintOf(paramsRaw);
+  // 先合并同邮箱的旧重复记录
+  const deduped = dedupeStoreByEmail(store);
+  store = deduped.store;
+  if (deduped.merged) $.log(`${SCRIPT_VER} 合并同邮箱重复记录 ${deduped.merged} 条`);
+
+  const email = normalizeEmail(paramsRaw.email);
+  let id = email ? emailId(email) : fingerprintOf(paramsRaw);
+  // 已有同邮箱记录（旧指纹 ID 的老记录）→ 沿用它的 ID，免得历史数据/记忆全部换号
+  if (email && !store.accounts[id]) {
+    const legacyHit = (store.order || []).find(x => store.accounts[x] && normalizeEmail(store.accounts[x].email) === email);
+    if (legacyHit) id = legacyHit;
+  }
   const now = Date.now();
-  const existed = !!store.accounts[fp];
-  const uaSeed = existed ? store.accounts[fp].uaSeed : store.order.length;
-  const usedNames = new Set(store.order.map(id => store.accounts[id].alias));
+  const existed = !!store.accounts[id];
+  const uaSeed = existed ? store.accounts[id].uaSeed : store.order.length;
+  const usedNames = new Set(store.order.map(x => store.accounts[x].alias));
   let number = 1;
   while (usedNames.has(`账号${number}`)) number++;
-  const alias = existed ? store.accounts[fp].alias : `账号${number}`;
-  let email = '';
-  try { email = decodeURIComponent(paramsRaw.email || ''); } catch (e) { email = paramsRaw.email || ''; }
+  const alias = existed ? store.accounts[id].alias : `账号${number}`;
 
-  store.accounts[fp] = {
-    id: fp,
+  store.accounts[id] = {
+    id: id,
     alias,
-    email,
+    email: email,
     uaSeed,
     baseUA,
     capture: { url: $request.url, paramsRaw, headers: headersMap },
-    createdAt: existed ? store.accounts[fp].createdAt : now,
+    createdAt: existed ? store.accounts[id].createdAt : now,
     updatedAt: now
   };
-  if (!existed) store.order.push(fp);
+  if (!existed) store.order.push(id);
   if (!verifiedWrite(STORE_KEY, JSON.stringify(store))) {
     $.msg(NAME, '保存未确认', '请检查本地存储。');
     return $.done({});
   }
 
   const total = store.order.length;
+  const mergedNote = deduped.merged ? `\n已合并旧重复记录：${deduped.merged} 条` : '';
   $.msg(`PingMe 抓包`, existed ? '🔄 账号参数已更新' : '✅ 新账号已入库',
-    `${alias}（id:${fp}）${email ? `\n📧 ${email}` : ''}\n当前账号总数：${total}`);
-  $.log(`${SCRIPT_VER} ${existed ? 'update' : 'add'} ${fp}`);
+    `${alias}（id:${id}）${email ? `\n📧 ${email}` : ''}\n当前账号总数：${total}${mergedNote}`);
+  $.log(`${SCRIPT_VER} ${existed ? 'update' : 'add'} ${id} (email=${email || '-'})`);
   $.done({});
 })();

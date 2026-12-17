@@ -11,8 +11,11 @@ v2.1.2：isallowcheckin 判定兼容 0 / "0" / "false" 写法。
 v2.2.0：改用 Egern 官方脚本接口 export default async function(ctx)（旧式全局写法在 Egern 里读不到 ctx.env，
   SIGN_TIMEOUT 一直是默认 300 而不是设置值）；现在超时从 ctx.env 读，存储/请求/通知走 ctx.*，
   对没有 ctx 的旧式引擎保留降级桥接。
+v2.3.0：isallowcheckin=false 只在原因是「已签」类文案时才写当天暂停键（避免把"未满 24 小时"误判成今天不用签，
+  导致当天晚些满足条件后漏签）；其他不可签原因只跳过本轮，下个整点再查。超时上限 clamp 600 秒；
+  同邮箱重复账号在加载时去重（保留更新时间较新的）。
 */
-const SCRIPT_VER = 'sign-v2.2.0';
+const SCRIPT_VER = 'sign-v2.3.0';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -104,6 +107,13 @@ function dayKey(nowMs) {
 
 function todayStoreKey(id) {
   return `pingme_sign_already_v1_${id}`;
+}
+
+function alreadySignedReason(message) {
+  const s = String(message || '').trim();
+  if (!s) return false;
+  if (alreadyToday(s)) return true;
+  return /(?:今天|今日)?已(?:经)?签(?:到过|到|过)?(?:了|$|[。！!，,\s])/.test(s) || /已(?:经)?签(?:到|过)/.test(s);
 }
 
 function alreadyToday(message) {
@@ -290,9 +300,24 @@ function initConfig(ctx) {
     const n = Number(raw);
     seconds = Number.isFinite(n) && n > 0 ? n : 0;   // 非正数 / 无效 → 0，主流程会拒跑
   }
+  if (seconds > 600) seconds = 600;   // Egern 脚本超时上限 600 秒
   BUDGET_SECONDS = seconds;
   STOP_AT = Date.now() + Math.max(0, seconds - 10) * 1000;
 }
+// 同一邮箱只跑一次：保留 updatedAt 较新的那条（抓包脚本以后会按邮箱合并入库）
+function dedupeByEmail(list) {
+  const seen = new Map();
+  const out = [];
+  list.forEach(item => {
+    const mail = String(item.email || '').trim().toLowerCase();
+    if (!mail) { out.push(item); return; }
+    if (!seen.has(mail)) { seen.set(mail, out.length); out.push(item); return; }
+    const pos = seen.get(mail);
+    if ((item.updatedAt || 0) > (out[pos].updatedAt || 0)) out[pos] = item;
+  });
+  return out;
+}
+
 function loadAccounts() {
   const out = { store: null, list: [] };
   const raw = $.getdata(STORE_KEY);
@@ -302,10 +327,11 @@ function loadAccounts() {
       const accounts = store.accounts || {};
       const order = Array.isArray(store.order) ? store.order : Object.keys(accounts);
       out.store = { version: store.version || 1, accounts, order };
-      out.list = order.filter(id => accounts[id]).map((id, i) => ({
+      out.list = dedupeByEmail(order.filter(id => accounts[id]).map((id, i) => ({
         id, alias: accounts[id].alias || `账号${i + 1}`, email: getEmail(accounts[id]),
-        capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0
-      }));
+        capture: accounts[id].capture, baseUA: accounts[id].baseUA, uaSeed: accounts[id].uaSeed || 0,
+        updatedAt: Number(accounts[id].updatedAt) || 0
+      })));
       return out;
     } catch (e) { throw Error('账号仓库异常，已停止；未回退旧账号。'); }
   }
@@ -379,8 +405,13 @@ function signAccount(acc) {
     } catch (e) { msgs.push('❌ 查询：解析失败'); }
     if (flag.deregistered) return null;
     if (allowCheckin === false) {
-      msgs.push(`ℹ️ 签到：${notAllowReason}，今天不再请求，明天再检查。`);
-      if (!verifiedWrite(todayStoreKey(acc.id), dayKey(Date.now()))) msgs.push('⚠️ 今日暂停记录保存失败，今天仍会每小时复查。');
+      if (alreadySignedReason(notAllowReason)) {
+        msgs.push(`ℹ️ 签到：${notAllowReason}，今天不再请求，明天再检查。`);
+        if (!verifiedWrite(todayStoreKey(acc.id), dayKey(Date.now()))) msgs.push('⚠️ 今日暂停记录保存失败，今天仍会每小时复查。');
+      } else {
+        // 例如"未满 24 小时"：不写当天暂停键，下个整点（满 24 小时后）还能再试
+        msgs.push(`ℹ️ 签到：${notAllowReason}，本轮跳过，下个整点再查。`);
+      }
       return null;
     }
     return fetchApi('checkIn');
