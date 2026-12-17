@@ -1,7 +1,9 @@
-/*! YT Shorts 探针 v1.0.0
- *  只读诊断：把 /youtubei/v1/reel/* 响应里每条 entry 的 protobuf 字段签名
- *  汇总成一条通知发出来，响应原样返回，不改任何内容。
- *  用完即删，不要长期启用。
+/*! YT Shorts 探针 v3.0.0
+ *  只读诊断，不改响应：
+ *   - reel_watch_sequence：按条目字段签名分组，只报少数派（广告往往是少数派）
+ *   - reel_item_watch：深扫字符串与子消息，找出「赞助/Sponsored」所在字段路径、
+ *     以及 isAd 这类「子消息只有 field1=varint1」的候选标记
+ *  只在发现可疑标记时发通知。用完即删。
  */
 export default async function (ctx) {
   var url = (ctx && ctx.request && ctx.request.url) || "";
@@ -21,55 +23,161 @@ export default async function (ctx) {
     }
   } catch (e) {}
   if (!bytes || !bytes.length) return {};
+
+  var isItem = /reel_item_watch/.test(url);
   var text = "";
-  try { text = analyze(bytes); } catch (e) { text = "解析失败: " + (e && e.message ? e.message : e); }
+  try {
+    text = isItem ? reportItem(bytes) : reportFeed(bytes);
+  } catch (e) {
+    text = "解析失败: " + (e && e.message ? e.message : e);
+  }
   if (text) {
     var name = url.split("?")[0].split("/youtubei/v1/")[1] || url.slice(0, 60);
     try {
-      ctx.notify({ title: "YT Shorts 探针", subtitle: name + " · " + bytes.length + "B", body: String(text).slice(0, 1200) });
+      ctx.notify({ title: "YT Shorts 探针", subtitle: name + " · " + bytes.length + "B", body: String(text).slice(0, 1400) });
     } catch (e) {}
   }
   return { body: bytes };
 }
 
-function analyze(bytes) {
-  if (bytes[0] === 123 /* { */ || bytes[0] === 91 /* [ */) return analyzeJson(bytes);
-  return analyzeProto(bytes);
-}
-
-function analyzeJson(bytes) {
-  var txt = "";
-  for (var i = 0; i < bytes.length; i++) txt += String.fromCharCode(bytes[i]);
-  var obj = JSON.parse(decodeURIComponent(escape(txt)));
-  var entries = obj.entries || (obj.reelWatchSequence && obj.reelWatchSequence.entries) || (obj.data && obj.data.entries);
-  if (!Array.isArray(entries)) return "JSON keys=" + Object.keys(obj).slice(0, 12).join(",") + " (无 entries)";
+/* ───────── reel_watch_sequence：条目签名分组 ───────── */
+function reportFeed(bytes) {
+  if (bytes[0] === 123) return feedJson(bytes);
+  var top = fields(bytes);
+  var entries = top.filter(function (f) { return f.no === 2 && f.wire === 2; }).map(function (f) { return f.data; });
+  if (!entries.length) return "";
   var sigs = {}, order = [];
-  entries.forEach(function (e, i) {
-    var r = (e.command && e.command.reelWatchEndpoint) || e.reelWatchEndpoint || {};
-    var keys = Object.keys(r).sort();
-    var acp = r.adClientParams ? " acp=" + JSON.stringify(r.adClientParams).slice(0, 80) : "";
-    var sig = keys.join("+") + acp;
+  entries.forEach(function (entry, i) {
+    var ef = fields(entry).map(function (f) { return f.no; });
+    var ep = null, acp = "", ov = "", tag = hitLabels(entry);
+    var cmdField = fields(entry).filter(function (f) { return f.wire === 2; })[0];
+    if (cmdField) {
+      var cf = fields(cmdField.data);
+      var rw = cf.filter(function (f) { return f.no === 139608561 && f.wire === 2; })[0];
+      if (rw) {
+        var rf = fields(rw.data);
+        ep = rf.map(function (f) { return f.no; });
+        var a = rf.filter(function (f) { return f.no === 16 && f.wire === 2; })[0];
+        if (a) {
+          var af = fields(a.data);
+          acp = " acp[" + af.map(function (f) { return f.no + (f.wire === 0 ? "=" + f.num : ""); }).join(",") + "]";
+        }
+        var o = rf.filter(function (f) { return f.no === 6 && f.wire === 2; })[0];
+        if (o) ov = " ov[" + fields(o.data).map(function (f) { return f.no; }).join(",") + "]";
+      }
+    }
+    var sig = "e[" + ef.join(",") + "]" + (ep ? " ep[" + ep.join(",") + "]" : " noEP") + acp + ov + tag;
     sigs[sig] = sigs[sig] || { n: 0, idx: [] };
     sigs[sig].n++;
     if (sigs[sig].idx.length < 6) sigs[sig].idx.push(i);
     order.push(sig);
   });
+  var names = Object.keys(sigs);
+  if (names.length < 2) return "";   // 全部同签名 = 这批没广告，不打扰
+  return format(entries.length, sigs, order);
+}
+
+function feedJson(bytes) {
+  var txt = "";
+  for (var i = 0; i < bytes.length; i++) txt += String.fromCharCode(bytes[i]);
+  var obj = JSON.parse(decodeURIComponent(escape(txt)));
+  var entries = obj.entries || (obj.reelWatchSequence && obj.reelWatchSequence.entries);
+  if (!Array.isArray(entries)) return "";
+  var sigs = {}, order = [];
+  entries.forEach(function (e, i) {
+    var r = (e.command && e.command.reelWatchEndpoint) || e.reelWatchEndpoint || {};
+    var sig = Object.keys(r).sort().join("+") + (r.adClientParams ? " acp=" + JSON.stringify(r.adClientParams).slice(0, 60) : "");
+    sigs[sig] = sigs[sig] || { n: 0, idx: [] };
+    sigs[sig].n++;
+    if (sigs[sig].idx.length < 6) sigs[sig].idx.push(i);
+    order.push(sig);
+  });
+  if (Object.keys(sigs).length < 2) return "";
   return format(entries.length, sigs, order);
 }
 
 function format(n, sigs, order) {
-  var names = Object.keys(sigs);
-  var label = {};
+  var names = Object.keys(sigs), label = {};
   names.forEach(function (s, i) { label[s] = String.fromCharCode(65 + i); });
   var lines = ["n=" + n + " 种类=" + names.length];
   names.forEach(function (s) {
-    var v = sigs[s];
-    lines.push(label[s] + "×" + v.n + " [" + s + "] idx=" + v.idx.join("/"));
+    lines.push(label[s] + "×" + sigs[s].n + " [" + s + "] idx=" + sigs[s].idx.join("/"));
   });
-  if (names.length > 1) lines.push("顺序=" + order.map(function (s) { return label[s]; }).join(""));
+  lines.push("顺序=" + order.map(function (s) { return label[s]; }).join(""));
   return lines.join("\n");
 }
 
+/* ───────── reel_item_watch：深扫字符串 + 候选标记 ───────── */
+function reportItem(bytes) {
+  var hits = [], cands = [], budget = { n: 0 }, skel = [];
+  walkItem(bytes, "", hits, cands, 0, budget, skel);
+  if (!hits.length && !cands.length) return "";   // 正常的短片不打扰
+  var lines = [];
+  if (hits.length) {
+    lines.push("STR: " + hits.slice(0, 5).map(function (h) { return h.path + '="' + h.text.slice(0, 24) + '"'; }).join(" | "));
+  }
+  if (cands.length) {
+    lines.push("AD? " + cands.slice(0, 6).map(function (p) { return p; }).join(" | "));
+  }
+  lines.push("SK: " + skel.slice(0, 40).join(" "));
+  return lines.join("\n");
+}
+
+var STR_RE = /ponsor|dvertis|赞助|广告|isAd/i;
+
+function walkItem(bytes, path, hits, cands, depth, budget, skel) {
+  if (depth > 7 || budget.n > 40000) return;
+  var fs = fields(bytes);
+  budget.n += fs.length;
+  // 候选：子消息只有 field 1 = varint 1（AdClientParams{isAd:true} 的形状）
+  if (depth > 0 && fs.length === 1 && fs[0].no === 1 && fs[0].wire === 0 && fs[0].num === 1) {
+    cands.push(path + "{1=1}");
+  }
+  // 候选：子消息含 field 16 且其下只有 field1=varint（adClientParams 嵌套）
+  for (var k = 0; k < fs.length; k++) {
+    var f = fs[k];
+    if (f.wire !== 2) continue;
+    var p = path ? path + "." + f.no : String(f.no);
+    if (f.data.length >= 4 && f.data.length <= 200) {
+      var t = printable(f.data);
+      if (t && STR_RE.test(t)) { hits.push({ path: p, text: t }); continue; }
+    }
+    if (f.data.length > 0) walkItem(f.data, p, hits, cands, depth + 1, budget, skel);
+  }
+  if (depth === 0) {
+    for (var j = 0; j < fs.length; j++) {
+      var g = fs[j];
+      if (g.wire !== 2) { skel.push(g.no + ":" + g.wire); continue; }
+      var sub = fields(g.data).map(function (h) { return h.no; }).slice(0, 8);
+      skel.push(g.no + "[" + sub.join(",") + "]");
+    }
+  }
+}
+
+function printable(b) {
+  var s = "";
+  for (var i = 0; i < b.length; i++) {
+    var c = b[i];
+    if (c === 0) return s.length >= 4 ? s : null;
+    if (c < 32 || c > 126) return s.length >= 4 ? s : null;
+    s += String.fromCharCode(c);
+  }
+  return s.length >= 4 ? s : null;
+}
+
+function hitLabels(bytes) {
+  var text = "";
+  try { text = new TextDecoder("utf-8").decode(bytes); } catch (e) {
+    for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  }
+  var hits = [];
+  if (/ponsored/i.test(text)) hits.push("SP");
+  if (/赞助|广告/.test(text)) hits.push("CN");
+  if (/isAd/.test(text)) hits.push("isAd");
+  return hits.length ? " !" + hits.join("+") : "";
+}
+
+/* ───────── wire 解析 ───────── */
 function fields(b) {
   var out = [], i = 0;
   while (i < b.length) {
@@ -90,55 +198,4 @@ function fields(b) {
     else return out;
   }
   return out;
-}
-
-function hitLabels(bytes) {
-  var text = "";
-  try { text = new TextDecoder("utf-8").decode(bytes); } catch (e) {
-    for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
-  }
-  var hits = [];
-  if (/ponsored/i.test(text)) hits.push("SP");
-  if (/ｒ?dvertisement|advertise/i.test(text)) hits.push("AD");
-  if (/赞助|广告/.test(text)) hits.push("CN");
-  if (/isAd/.test(text)) hits.push("isAd");
-  return hits.length ? " !" + hits.join("+") : "";
-}
-
-function analyzeProto(bytes) {
-  var top = fields(bytes);
-  var entries = top.filter(function (f) { return f.no === 2 && f.wire === 2; }).map(function (f) { return f.data; });
-  if (!entries.length) {
-    return "顶层字段=" + top.map(function (f) { return f.no + ":" + f.wire; }).join(",") + " (无 field 2 entries)";
-  }
-  var sigs = {}, order = [];
-  entries.forEach(function (entry, i) {
-    var ef = fields(entry).map(function (f) { return f.no; });
-    var ep = null, acp = "", ov = "", tag = hitLabels(entry);
-    var cmdField = fields(entry).filter(function (f) { return f.wire === 2; })[0];
-    if (cmdField) {
-      var cf = fields(cmdField.data);
-      var rw = cf.filter(function (f) { return f.no === 139608561 && f.wire === 2; })[0];
-      if (rw) {
-        var rf = fields(rw.data);
-        ep = rf.map(function (f) { return f.no; });
-        var a = rf.filter(function (f) { return f.no === 16 && f.wire === 2; })[0];
-        if (a) {
-          var af = fields(a.data);
-          acp = " acp[" + af.map(function (f) { return f.no + (f.wire === 0 ? "=" + f.num : ""); }).join(",") + "]";
-        }
-        var o = rf.filter(function (f) { return f.no === 6 && f.wire === 2; })[0];
-        if (o) {
-          var of2 = fields(o.data);
-          ov = " ov[" + of2.map(function (f) { return f.no; }).join(",") + "]";
-        }
-      }
-    }
-    var sig = "e[" + ef.join(",") + "]" + (ep ? " ep[" + ep.join(",") + "]" : " noEP") + acp + ov + tag;
-    sigs[sig] = sigs[sig] || { n: 0, idx: [] };
-    sigs[sig].n++;
-    if (sigs[sig].idx.length < 6) sigs[sig].idx.push(i);
-    order.push(sig);
-  });
-  return format(entries.length, sigs, order);
 }
