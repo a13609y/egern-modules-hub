@@ -108,7 +108,7 @@ compat_arguments_schema:
 
   VIDEO_POLICY_FALLBACK:
     name: "出口回退策略"
-    description: "主策略返回业务码 100008（出口被拒）或「次数过多 / 频繁 / 稍后再试」这类风控文案时，自动切到这个策略重试一次；重试拿到正常响应才记住该账号以后直接用回退策略。留空 = 不回退，改了名字旧记忆自动作废。例：出口填 DIRECT、回退填你的代理组。"
+    description: "主策略返回业务码 100008（出口被拒）或「次数过多 / 频繁 / 限流 / 风控」这类文案时，自动切到这个策略重试一次；重试拿到正常响应才记住该账号以后直接用回退策略。留空 = 不回退，改了名字旧记忆自动作废。例：出口填 DIRECT、回退填你的代理组。"
     default_value: ""
 
   INVITE_DISABLED:
@@ -140,7 +140,7 @@ scriptings:
   - schedule:
       name: "自动签到"
       cron: "{{{CRON_SIGN}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.3.2"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.3.3"
       timeout: {{{SIGN_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{SIGN_TIMEOUT}}}"
@@ -149,7 +149,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.7.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.7.2"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"

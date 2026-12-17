@@ -45,8 +45,12 @@ v1.7.1：
   - 回退触发用的文案改严（去掉「请稍后/稍后再试」这类泛词），避免普通业务提示白换一次出口；
     「次数过多 / 频繁 / 限流 / 风控」既触发回退也仍会记风控冷却。
   - 邀请码失败记忆读取时清掉旧全局格式的脏键（{code, until} 被当成账号 id 遗留在 map 里）。
+v1.7.2：
+  - 账号多时不再「一个都不跑」：先按剩余时间算本轮能跑几个（每个至少 45 秒），跑不完的写进通知跳过；
+    账号顺序按「天数 × 本轮容量」轮换（容量不足时才滑动，容量 >= 账号数时每天挪 1 位）。
+  - 回退重试如果撞上网络错误（抛异常而非业务响应），把 policyInUse 恢复回切换前的策略（之前会留在新策略上）。
 */
-const SCRIPT_VER = 'video-v1.7.1';
+const SCRIPT_VER = 'video-v1.7.2';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -560,6 +564,7 @@ function runAccount(acc) {
         const back = POLICY_PRIMARY || '';
         if (back === policyInUse) return res;
         const from = policyInUse;
+        const prevPolicy = policyInUse;
         policyInUse = back;
         msgs.push(`🚪 出口：回退策略「${from}」返回「${hit}」，切回主策略「${back || '默认'}」重试`);
         return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
@@ -572,12 +577,13 @@ function runAccount(acc) {
             msgs.push('🚪 出口：两条出口都不行，本次不再切换记忆');
           }
           return res2;
-        });
+        }).catch(err => { policyInUse = prevPolicy; throw err; });
       }
 
       // 当前在主策略：有回退策略 → 切过去重试一次，成功才记住
       if (!POLICY_FALLBACK) return res;
       const from = policyInUse || '默认';
+      const prevPolicy = policyInUse;
       policyInUse = POLICY_FALLBACK;
       msgs.push(`🚪 出口：策略「${from}」返回「${hit}」，切到「${POLICY_FALLBACK}」重试`);
       return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
@@ -590,7 +596,7 @@ function runAccount(acc) {
           msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样不行，本次不记住`);
         }
         return res2;
-      });
+      }).catch(err => { policyInUse = prevPolicy; throw err; });
     });
   }
 
@@ -740,12 +746,11 @@ async function main() {
     $.log(`${SCRIPT_VER} 全部 ${all.length} 个账号在风控冷却中，本轮跳过`);
     return $.done();
   }
-  // 账号顺序按日期轮换，避免每天被跳过的都是同一批
-  let list = active;
-  if (list.length > 1) {
-    const rot = Math.floor(Date.now() / 86400000) % list.length;
-    if (rot > 0) list = list.slice(rot).concat(list.slice(0, rot));
-  }
+  let started = 0;
+  let riskHit = false;
+  const texts = [];
+  const dead = [];
+  const fullStopAt = STOP_AT;
 
   // 整轮只做一次随机延迟，待在第一个账号之前
   let jitterSec = 0;
@@ -755,11 +760,23 @@ async function main() {
     if (firstWait > 0) await sleep(firstWait);
   }
 
-  let started = 0;
-  let riskHit = false;
-  const texts = [];
-  const dead = [];
-  const fullStopAt = STOP_AT;
+  // 本轮最多能跑几个账号（每个至少 45 秒），跑不完的写进通知跳过
+  const MIN_ACCOUNT_MS = 45000;
+  const available = STOP_AT - Date.now();
+  const fit = Math.max(1, Math.floor(available / MIN_ACCOUNT_MS));
+  const nList = active.length;
+  let ordered = active;
+  if (nList > 1) {
+    const step = fit >= nList ? 1 : fit;   // 容量够就跑全部时每天挪 1 位；容量不足时每次整批平移
+    const rot = (Math.floor(Date.now() / 86400000) * step) % nList;
+    if (rot > 0) ordered = ordered.slice(rot).concat(ordered.slice(0, rot));
+  }
+  const list = ordered.slice(0, Math.min(fit, nList));
+  const skipped = ordered.slice(list.length);
+  if (skipped.length) {
+    texts.push(`⏳ 本轮时间够跑 ${list.length} 个账号（每个约 ${Math.round(available / Math.min(fit, nList) / 1000)} 秒），其余 ${skipped.length} 个跳过、下次轮换轮到：${skipped.map(item => item.alias).join('、')}。`);
+  }
+
   for (let i = 0; i < list.length; i++) {
     const left = list.length - i;
     const remaining = fullStopAt - Date.now();
