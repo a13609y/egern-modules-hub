@@ -14,8 +14,11 @@ v1.2.1 改用 Egern 官方脚本接口 export default async function(ctx)：
 v1.3.0 合并第三方（ZenMoFeiShi/Qx）的两个优点：
   1) 运行前先看 queryBalanceAndBonus 的 isallowvideobonus，明确 false 就不发视频请求（省掉注定失败的请求）；
   2) 邀请码回填：canSetInviter 为 true 且本地有 pingme_invite_code_v1 时调用 setInviter。
+v1.4.0 出口策略可指定（设置项 VIDEO_POLICY / VIDEO_POLICY_FALLBACK）：
+  请求带 policy 选项；若返回 retcode 100008，自动切到回退策略重试一次，并把这个账号记住用回退策略
+  （回退策略名改了会自动作废记忆）。
 */
-const SCRIPT_VER = 'video-v1.3.0';
+const SCRIPT_VER = 'video-v1.4.0';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -26,6 +29,8 @@ const DEF_START_JITTER = 60;      // 开始时随机延迟的上限秒数（VIDE
 const ACCOUNT_GAP = 3500;
 const COOLDOWN_KEY = 'pingme_video_cooldown_v1';
 const INVITE_KEY = 'pingme_invite_code_v1';   // pingme-invite.js 抓到的邀请码
+const EXIT_KEY = 'pingme_exit_policy_v1';     // 记录哪些账号已切到回退出口（值为回退策略名）
+const FALLBACK_CODE = 100008;                 // 业务码：出口被拒时服务端返回（QX 脚本同款判据）
 // 只认「限流 / 风控」类提示，注意不要误伤「Missing param」「今日已领完」等业务提示
 const RISK_PATTERN = /次数过[多量]|过于频繁|操作频繁|请求频繁|频繁|稍后再试|请稍后|限流|风控/;
 
@@ -69,11 +74,13 @@ const $ = {
   getdata(k) { try { const v = CTX.storage.get(k); return v == null ? null : v; } catch (e) { return null; } },
   setdata(v, k) { try { CTX.storage.set(k, v); return true; } catch (e) { return false; } },
   log(...a) { try { console.log(`[${NAME}] ` + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); } catch (e) {} },
-  async get(url, headers) {
+  async get(url, headers, policy) {
     const seconds = Math.floor((STOP_AT - Date.now()) / 1000);
     if (seconds < 2) throw { error: '本轮时间不足' };
     try {
-      const resp = await CTX.http.get(url, { headers, timeout: Math.min(20, seconds) * 1000 });
+      const opts = { headers, timeout: Math.min(20, seconds) * 1000 };
+      if (policy) opts.policy = policy;
+      const resp = await CTX.http.get(url, opts);
       const status = (resp && (resp.status || resp.statusCode)) || 0;
       const body = (resp && typeof resp.text === 'function')
         ? await resp.text()
@@ -279,6 +286,8 @@ let VIDEO_INTERVAL = DEF_VIDEO_INTERVAL;
 let START_JITTER = DEF_START_JITTER;
 let COOLDOWN_HOURS = 6;
 let USE_REAL_DEVICE = false;
+let POLICY_PRIMARY = '';    // VIDEO_POLICY：主用出口策略；空 = 不指定，跟随 Egern 默认
+let POLICY_FALLBACK = '';   // VIDEO_POLICY_FALLBACK：主策略返回 100008 时切到这里
 
 function envRaw(ctx, names) {
   const env = (ctx && ctx.env) || {};
@@ -318,6 +327,33 @@ function initConfig(ctx) {
   START_JITTER = Math.round(envNum(ctx, ['PM_START_JITTER', 'VIDEO_START_JITTER'], DEF_START_JITTER, 0, 600));
   COOLDOWN_HOURS = Math.round(envNum(ctx, ['PM_COOLDOWN_HOURS', 'VIDEO_COOLDOWN_HOURS'], 6, 1, 48));
   USE_REAL_DEVICE = envFlag(ctx, ['PM_REAL_DEVICE', 'VIDEO_REAL_DEVICE'], false);
+  POLICY_PRIMARY = normalizePolicy(envRaw(ctx, ['PM_POLICY', 'VIDEO_POLICY']));
+  POLICY_FALLBACK = normalizePolicy(envRaw(ctx, ['PM_POLICY_FALLBACK', 'VIDEO_POLICY_FALLBACK']));
+}
+
+// DIRECT / REJECT 大小写不敏感；其他策略组名按原样
+function normalizePolicy(value) {
+  if (value == null) return '';
+  const s = String(value).trim();
+  if (!s) return '';
+  const low = s.toLowerCase();
+  if (low === 'direct') return 'DIRECT';
+  if (low === 'reject') return 'REJECT';
+  if (low === 'proxy') return 'Proxy';
+  return s;
+}
+
+/* ---------------- 出口记忆 ---------------- */
+function loadExitState() {
+  try {
+    const raw = $.getdata(EXIT_KEY);
+    if (!raw) return {};
+    const obj = JSON.parse(raw);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {};
+  } catch (e) { $.log('出口记忆解析失败', String(e)); return {}; }
+}
+function saveExitState(state) {
+  if (!verifiedWrite(EXIT_KEY, JSON.stringify(state))) $.log('出口记忆写入失败');
 }
 
 /* ---------------- 风控冷却 ---------------- */
@@ -396,17 +432,40 @@ function runAccount(acc) {
   // 默认用「按账号稳定」的伪设备号；把「使用真实设备号」打开则沿用抓包里的 uniquedeviceid
   const fakeDeviceId = (USE_REAL_DEVICE && capturedDevice) ? capturedDevice : stableDeviceId(acc.id);
   const msgs = [];
-  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '' };
+  const flag = { deregistered: false, videoCount: 0, gotCoins: 0, risk: null, skipVideo: null, inviterCode: '', exitSwitched: false };
+
+  // 该账号之前切过回退出口、且回退策略名没变 → 直接用回退策略
+  const exitState = loadExitState();
+  const remembered = POLICY_FALLBACK && exitState[acc.id] === POLICY_FALLBACK;
+  let policyInUse = remembered ? POLICY_FALLBACK : POLICY_PRIMARY;
+  if (remembered) msgs.push(`🚪 出口：沿用上次的回退策略「${POLICY_FALLBACK}」`);
+
+  function retcodeOf(res) {
+    try { const d = JSON.parse(res.body); return d && d.retcode; } catch (e) { return undefined; }
+  }
 
   function fetchApi(path, useFakeId, n, extra) {
     n = n || 1;
     const override = useFakeId ? fakeDeviceId : null;
-    return $.get(buildUrl(path, acc.capture, override, extra), headers).catch(err => {
+    return $.get(buildUrl(path, acc.capture, override, extra), headers, policyInUse).catch(err => {
       const m = (err && err.error) || '';
       if (Date.now() + 4000 < STOP_AT && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
         return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1, extra));
       }
       throw err;
+    }).then(res => {
+      if (retcodeOf(res) !== FALLBACK_CODE) return res;
+      // 出口被拒：有回退策略且当前不是回退策略 → 重试一次并记住
+      if (!POLICY_FALLBACK || policyInUse === POLICY_FALLBACK) return res;
+      if (Date.now() + 9000 >= STOP_AT) return res;
+      const from = policyInUse || '默认';
+      policyInUse = POLICY_FALLBACK;
+      flag.exitSwitched = true;
+      msgs.push(`🚪 出口：策略「${from}」被拒（${FALLBACK_CODE}），切到「${POLICY_FALLBACK}」重试`);
+      const st = loadExitState();
+      st[acc.id] = POLICY_FALLBACK;
+      saveExitState(st);
+      return fetchApi(path, useFakeId, 1, extra);
     });
   }
 
@@ -564,7 +623,10 @@ async function main() {
     if (i < list.length - 1) await sleep(ACCOUNT_GAP);
   }
 
-  let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒`;
+  const exitInfo = POLICY_PRIMARY || POLICY_FALLBACK
+    ? ` · 出口 ${POLICY_PRIMARY || '默认'}${POLICY_FALLBACK ? `（回退 ${POLICY_FALLBACK}）` : ''}`
+    : '';
+  let extra = `\n⚙️ 本次配置：每次 ${VIDEO_COUNT} 个 · 间隔 ${VIDEO_INTERVAL} 秒±20% · 随机延迟 ≤${START_JITTER} 秒 · 超时 ${BUDGET_SECONDS} 秒${exitInfo}`;
   if (dead.length) extra += `\n———\n🗑 已移除注销账号：${dead.join('、')}`;
   if (riskHit) extra += `\n💡 建议：保持每天 2-3 个视频、间隔 45 秒以上；被限流后先停 1 天，下次运行会自动跳过。`;
   const heading = !started ? '未开始' : riskHit ? '触发限制' : started < list.length ? '部分执行' : '运行结果';
