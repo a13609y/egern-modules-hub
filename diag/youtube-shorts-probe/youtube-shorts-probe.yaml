@@ -1,0 +1,24 @@
+name: '🧪 YT Shorts 探针（临时诊断）'
+description: '只读诊断：把 /youtubei/v1/reel/* 响应里每条条目的字段签名汇总成一条通知，
+  用来确认 YouTube 竖屏广告条目现在用什么字段标记。不改任何响应内容。用完请删除本模块。
+
+  用法：1) 先在 Egern 里关闭「📺 YouTube: ✨ 增强」模块；2) 导入本模块；
+  3) 打开 YouTube 刷竖屏，刷到一条广告后停；4) 看通知并把内容截图发回来。'
+author: a13609y
+homepage: https://github.com/a13609y/egern-modules-hub/tree/main/diag/youtube-shorts-probe
+icon: stethoscope
+scriptings:
+- http_response:
+    name: yt.shorts.probe
+    match: ^https:\/\/(?:youtubei\.googleapis\.com|(?:www|m)\.youtube\.com)\/youtubei\/v1\/reel\/
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-shorts-probe/youtube-shorts-probe.js?v=1
+    max_size: 20971520
+    body_required: true
+    binary_body: true
+    timeout: 20
+mitm:
+  hostnames:
+    includes:
+    - youtubei.googleapis.com
+    - www.youtube.com
+    - m.youtube.com
