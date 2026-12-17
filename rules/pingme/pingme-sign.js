@@ -17,8 +17,10 @@ v2.3.0：isallowcheckin=false 只在原因是「已签」类文案时才写当�
 v2.3.1：撤销 isallowcheckin 预判拦截——实测 queryBalanceAndBonus 里 isallowcheckin=false 且
   notallowcheckinreason 为空时仍可正常签到（同 isallowvideobonus 一样不可靠），恢复总是直接发 checkIn；
   字段为 false 时只在通知里记一笔。
+v2.3.2：放宽「今日已签」判定——服务端若回「已签到，请明天再来」这类不带今天/今日的文案也要认，
+  否则撤销 isallow 预判后会每小时空打 checkIn。
 */
-const SCRIPT_VER = 'sign-v2.3.1';
+const SCRIPT_VER = 'sign-v2.3.2';
 const NAME = 'PingMe签到';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -113,7 +115,13 @@ function todayStoreKey(id) {
 }
 
 function alreadyToday(message) {
-  return typeof message === 'string' && /^(?:您|你)?(?:今天|今日)已(?:经)?(?:签到过|签过到|签到|签过|签)了?(?:[。！!，,\s]|$)/.test(message.trim());
+  if (typeof message !== 'string') return false;
+  const s = message.trim();
+  if (!s) return false;
+  // 原来的「今天/今日已签…」写法
+  if (/^(?:您|你)?(?:今天|今日)已(?:经)?(?:签到过|签过到|签到|签过|签)了?(?:[。！!，,\s]|$)/.test(s)) return true;
+  // 放宽：任何「已签到 / 已签过」类文案（如「已签到，请明天再来」）
+  return /已(?:经)?签(?:到|过)/.test(s);
 }
 
 function needWait(id, nowMs) {

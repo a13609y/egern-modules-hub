@@ -39,8 +39,14 @@ v1.6.2：冷却时长允许设 0 = 不冷却（记录不生效、也不写新记
 v1.7.0：出口回退的触发条件从「只有业务码 100008」扩成「100008 或 返回风控/限流文案（次数过多、频繁、稍后再试…）」，
   比如主策略走 DIRECT、被服务端按 IP 拒了「您尝试的次数过多」时，自动切到回退策略（例如自己的代理）重试一次；
   回退后拿到的响应不再命中这两个条件才记住该账号以后直接用回退策略。
+v1.7.1：
+  - 出口回退改成双向：处在回退策略时又命中触发条件，会切回主策略再试一次；主策略成功就清掉回退记忆
+    （避免「DIRECT 被限→记住代理→代理被限→没退路」）；每次重试都带 noSwitch 标记，不会来回弹。
+  - 回退触发用的文案改严（去掉「请稍后/稍后再试」这类泛词），避免普通业务提示白换一次出口；
+    「次数过多 / 频繁 / 限流 / 风控」既触发回退也仍会记风控冷却。
+  - 邀请码失败记忆读取时清掉旧全局格式的脏键（{code, until} 被当成账号 id 遗留在 map 里）。
 */
-const SCRIPT_VER = 'video-v1.7.0';
+const SCRIPT_VER = 'video-v1.7.1';
 const NAME = 'PingMe看视频';
 const STORE_KEY = 'pingme_accounts_v1';   // 抓包脚本写入的多账号仓库
 const LEGACY_KEY = 'pingme_capture_v3';   // 兼容单账号抓包格式
@@ -56,6 +62,8 @@ const EXIT_KEY = 'pingme_exit_policy_v1';     // 记录哪些账号已切到回�
 const FALLBACK_CODE = 100008;                 // 业务码：出口被拒时服务端返回（QX 脚本同款判据）
 // 只认「限流 / 风控」类提示，注意不要误伤「Missing param」「今日已领完」等业务提示
 const RISK_PATTERN = /次数过[多量]|过于频繁|操作频繁|请求频繁|频繁|稍后再试|请稍后|限流|风控/;
+// 换出口重试用：只认「限流/风控」本身，不含「请稍后/稍后再试」这类泛词（普通业务提示别白打一次）
+const FALLBACK_PATTERN = /次数过[多量]|过于频繁|操作频繁|请求频繁|频繁|限流|风控/;
 
 const IOS_VERSIONS = ['17.5.1','17.6.1','17.4.1','17.2.1','16.7.8','17.6','17.3.1','18.0.1','17.1.2','16.6.1'];
 const IOS_SCALES = ['2.00','3.00','3.00','2.00','3.00'];
@@ -493,7 +501,21 @@ function runAccount(acc) {
   const exitState = loadExitState();
   const remembered = POLICY_FALLBACK && exitState[acc.id] === POLICY_FALLBACK;
   let policyInUse = remembered ? POLICY_FALLBACK : POLICY_PRIMARY;
+  let bothDead = false;   // 本轮两条出口都被拒过 → 不再来回切换，省得每个请求打两次
   if (remembered) msgs.push(`🚪 出口：沿用上次的回退策略「${POLICY_FALLBACK}」`);
+
+  function loadInviteFails() {
+    try {
+      const raw = JSON.parse($.getdata(INVITE_FAIL_KEY) || '{}') || {};
+      const out = {};
+      Object.keys(raw).forEach(k => {
+        const v = raw[k];
+        if (v && typeof v === 'object' && typeof v.code === 'string' && Number.isFinite(Number(v.until))) out[k] = v;
+      });
+      if (Object.keys(out).length !== Object.keys(raw).length) verifiedWrite(INVITE_FAIL_KEY, JSON.stringify(out));
+      return out;
+    } catch (e) { return {}; }
+  }
 
   function retcodeOf(res) {
     try {
@@ -512,36 +534,59 @@ function runAccount(acc) {
     try {
       const d = JSON.parse(res.body);
       const msg = String((d && d.retmsg) || '');
-      if (msg && RISK_PATTERN.test(msg)) return msg.replace(/\s+/g, ' ').slice(0, 60);
+      if (msg && FALLBACK_PATTERN.test(msg)) return msg.replace(/\s+/g, ' ').slice(0, 60);
     } catch (e) {}
     return '';
   }
 
-  function fetchApi(path, useFakeId, n, extra) {
+  function fetchApi(path, useFakeId, n, extra, noSwitch) {
     n = n || 1;
     const override = useFakeId ? fakeDeviceId : null;
     return $.get(buildUrl(path, acc.capture, override, extra), headers, policyInUse).catch(err => {
       const m = (err && err.error) || '';
       if (Date.now() + 4000 < STOP_AT && n < 3 && /SSL|SSLSessionState|timeout|timed out|reset|connection|network|stream closed|closed|EOF/i.test(m)) {
-        return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1, extra));
+        return sleep(1500).then(() => fetchApi(path, useFakeId, n + 1, extra, noSwitch));
       }
       throw err;
     }).then(res => {
+      if (noSwitch) return res;   // 重试回来的响应不再换出口，避免来回弹
+      if (bothDead) return res;
       const hit = fallbackTrigger(res);
       if (!hit) return res;
-      // 出口被拒 / 被风控文案：有回退策略且当前不是回退策略 → 重试一次并记住
-      if (!POLICY_FALLBACK || policyInUse === POLICY_FALLBACK) return res;
       if (Date.now() + 9000 >= STOP_AT) return res;
+
+      // 当前就在回退策略 → 切回主策略再试一次（双向回退），成功就清掉记忆
+      if (policyInUse === POLICY_FALLBACK) {
+        const back = POLICY_PRIMARY || '';
+        if (back === policyInUse) return res;
+        const from = policyInUse;
+        policyInUse = back;
+        msgs.push(`🚪 出口：回退策略「${from}」返回「${hit}」，切回主策略「${back || '默认'}」重试`);
+        return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
+          if (!fallbackTrigger(res2)) {
+            const st = loadExitState();
+            if (st[acc.id]) { delete st[acc.id]; saveExitState(st); }
+            msgs.push('🚪 出口：主策略恢复正常，已清除该账号的回退记忆');
+          } else {
+            bothDead = true;
+            msgs.push('🚪 出口：两条出口都不行，本次不再切换记忆');
+          }
+          return res2;
+        });
+      }
+
+      // 当前在主策略：有回退策略 → 切过去重试一次，成功才记住
+      if (!POLICY_FALLBACK) return res;
       const from = policyInUse || '默认';
       policyInUse = POLICY_FALLBACK;
       msgs.push(`🚪 出口：策略「${from}」返回「${hit}」，切到「${POLICY_FALLBACK}」重试`);
-      return fetchApi(path, useFakeId, 1, extra).then(res2 => {
-        // 回退策略真的管用（响应不再命中触发条件）才记住；否则只试这一次
+      return fetchApi(path, useFakeId, 1, extra, true).then(res2 => {
         if (!fallbackTrigger(res2)) {
           const st = loadExitState();
           st[acc.id] = POLICY_FALLBACK;
           saveExitState(st);
         } else {
+          bothDead = true;
           msgs.push(`🚪 出口：回退策略「${POLICY_FALLBACK}」同样不行，本次不记住`);
         }
         return res2;
@@ -608,8 +653,7 @@ function runAccount(acc) {
         }
         if (isTruthyFlag(r0.canSetInviter)) {
           const code = String($.getdata(INVITE_KEY) || '').trim();
-          let fails = {};
-          try { fails = JSON.parse($.getdata(INVITE_FAIL_KEY) || '{}') || {}; } catch (e) { fails = {}; }
+          const fails = loadInviteFails();
           const fail = fails[acc.id];
           if (fail && fail.code === code && Number(fail.until) > Date.now()) {
             msgs.push(`🎁 邀请码：该账号上次回填失败，${fmtTime(fail.until)} 后再试（本次跳过）`);
@@ -634,8 +678,7 @@ function runAccount(acc) {
     return fetchApi('setInviter', true, 1, { inviteCode: flag.inviterCode }).then(r => {
       try {
         const d = JSON.parse(r.body);
-        let fails = {};
-        try { fails = JSON.parse($.getdata(INVITE_FAIL_KEY) || '{}') || {}; } catch (e) { fails = {}; }
+        const fails = loadInviteFails();
         if (d.retcode === 0) {
           msgs.push('🎁 邀请码：回填成功');
           delete fails[acc.id];

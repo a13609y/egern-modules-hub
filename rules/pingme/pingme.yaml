@@ -6,7 +6,6 @@ homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pingme
 
 compat_arguments:
   CAPTURE_DISABLED: true
-  PROBE_DISABLED: true
   SIGN_DISABLED: false
   VIDEO_DISABLED: false
   CRON_SIGN: "30 * * * *"
@@ -31,13 +30,6 @@ compat_arguments_schema:
       - false
     default_value: true
 
-  PROBE_DISABLED:
-    name: "关闭接口探针"
-    description: "默认开启本项（=不抓）。排查时把它关掉：PingMe 调 api.pingmeapp.net/app/ 下任何接口都会弹通知（请求的路径、参数、头名，以及响应内容），用来看 App 看视频领奖励到底调了哪个接口、带了什么参数。抓完记得重新打开。"
-    options:
-      - true
-      - false
-    default_value: true
 
   SIGN_DISABLED:
     name: "关闭自动签到"
@@ -135,20 +127,7 @@ scriptings:
       timeout: 10
       disabled: {{{CAPTURE_DISABLED}}}
 
-  - http_request:
-      name: "接口探针（请求）"
-      match: "^https://api[.]pingmeapp[.]net/app/"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-probe.js?v=1.1.0"
-      timeout: 10
-      disabled: {{{PROBE_DISABLED}}}
 
-  - http_response:
-      name: "接口探针（响应）"
-      match: "^https://api[.]pingmeapp[.]net/app/"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-probe.js?v=1.1.0"
-      body_required: true
-      timeout: 10
-      disabled: {{{PROBE_DISABLED}}}
 
   - http_response:
       name: "邀请码抓取"
@@ -161,7 +140,7 @@ scriptings:
   - schedule:
       name: "自动签到"
       cron: "{{{CRON_SIGN}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.3.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-sign.js?v=2.3.2"
       timeout: {{{SIGN_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{SIGN_TIMEOUT}}}"
@@ -170,7 +149,7 @@ scriptings:
   - schedule:
       name: "看视频得奖励"
       cron: "{{{CRON_VIDEO}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.7.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme-video.js?v=1.7.1"
       timeout: {{{VIDEO_TIMEOUT}}}
       env:
         PM_TIMEOUT: "{{{VIDEO_TIMEOUT}}}"
