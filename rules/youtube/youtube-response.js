@@ -79,6 +79,61 @@ export default async function (ctx) {
   // 上游省略 body 的未修改或 headers/status-only 分支必须把原字节还回去。
   const __origReqBody = __req.body;
   const __origResBody = __res ? __res.body : undefined;
+  // Shorts 应用推广广告剥离（本仓库补丁，非上游）：
+  // 真机探针（diag/youtube-shorts-probe）确认：竖屏信息流的广告卡片（赞助商广告+下载按钮）
+  // 不在 reel_watch_sequence 条目里，而在每条短片单独请求的 reel_item_watch 响应顶层
+  // field 4 上（4.9.x.y{1=1} 等 adClientParams 形状）；正常短片的 item_watch 响应
+  // 没有顶层 field 4（多次抓包一致），因此剥掉它是安全的：有 4 才剥，没有原样放行。
+  const __stripShortsAdCard = function (bytes) {
+    if (!bytes || !bytes.length) return bytes;
+    const __rv = function (pos) {
+      let v = 0, s = 0, c;
+      do { c = bytes[pos.i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);
+      return v;
+    };
+    const out = [];
+    const pos = { i: 0 };
+    let dropped = false;
+    while (pos.i < bytes.length) {
+      const tagStart = pos.i;
+      const tag = __rv(pos);
+      if (tag === null) return bytes;
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) {
+        if (__rv(pos) === null) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i));
+      } else if (wire === 2) {
+        const len = __rv(pos);
+        if (len === null || pos.i + len > bytes.length) return bytes;
+        if (no === 4) { dropped = true; pos.i += len; continue; }  // 丢弃：广告卡数据
+        out.push(bytes.subarray(tagStart, pos.i + len));
+        pos.i += len;
+      } else if (wire === 5) {
+        if (pos.i + 4 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 4));
+        pos.i += 4;
+      } else if (wire === 1) {
+        if (pos.i + 8 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 8));
+        pos.i += 8;
+      } else return bytes;  // 未知 wire type：整包原样，宁可不剥也不碰坏
+    }
+    return dropped ? (out.length ? concatBytes(out) : new Uint8Array(0)) : bytes;
+  };
+  function concatBytes(list) {
+    let n = 0;
+    for (const c of list) n += c.length;
+    const u = new Uint8Array(n);
+    let o = 0;
+    for (const c of list) { u.set(c, o); o += c.length; }
+    return u;
+  }
+  const __tryShortsAdCard = function () {
+    // 返回被剥离后的字节；不需要处理时返回 null（调用方直接走上游逻辑）
+    if (!__isResp || !/\/youtubei\/v1\/reel\/reel_item_watch(?:\?|$)/.test(__req.url || "")) return null;
+    const stripped = __stripShortsAdCard(__origResBody);
+    return stripped === __origResBody ? null : stripped;
+  };
   const __store = {
     read: function (k) {
       try { const v = ctx.storage.get(k); return v === null || v === undefined ? null : String(v); } catch (e) { return null; }
@@ -158,6 +213,8 @@ export default async function (ctx) {
       try { resolve(__convert(r)); } catch (e) { console.log("YouTube adapter: " + e); resolve(undefined); }
     };
     try {
+      const __adCard = __tryShortsAdCard();
+      if (__adCard) return finish({ body: __adCard });
       (function ($request, $response, $done, $persistentStore, $httpClient, $argument) {
         const textEncoder = new TextEncoder();
 

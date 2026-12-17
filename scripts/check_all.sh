@@ -11,6 +11,7 @@
 #                        不在工作区生成 coolapk.mjs，也不覆盖用户已有文件）
 #   5 BiliBili 开关解析   python3 scripts/tests/test_bilibili_toggles.py（合成样本，无网络无凭据）
 #   6 YouTube 适配层测试  node rules/youtube/test-adapter.mjs（纯模拟 ctx，无网络）
+#      Shorts 广告卡剥离  node rules/youtube/test-shorts-adcard.mjs
 #   7 空白与冲突残留     git diff --check（工作区 vs HEAD）
 #
 # 与 CI 的差别只有一处：CI 的「空白与冲突残留」检查的是 PR base..HEAD（或 push 的 before..HEAD）
@@ -64,6 +65,7 @@ run 'bilibili toggles' python3 scripts/tests/test_bilibili_toggles.py
 
 step '6/7 YouTube 适配层回归测试（模拟 ctx，无网络）'
 run 'youtube adapter test' node rules/youtube/test-adapter.mjs
+run 'youtube shorts ad-card test' node rules/youtube/test-shorts-adcard.mjs
 
 step '7/7 空白与冲突残留（工作区 vs HEAD）'
 if git rev-parse --git-dir >/dev/null 2>&1; then

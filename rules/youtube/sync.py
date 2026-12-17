@@ -231,6 +231,61 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
   // 上游省略 body 的未修改或 headers/status-only 分支必须把原字节还回去。
   const __origReqBody = __req.body;
   const __origResBody = __res ? __res.body : undefined;
+  // Shorts 应用推广广告剥离（本仓库补丁，非上游）：
+  // 真机探针（diag/youtube-shorts-probe）确认：竖屏信息流的广告卡片（赞助商广告+下载按钮）
+  // 不在 reel_watch_sequence 条目里，而在每条短片单独请求的 reel_item_watch 响应顶层
+  // field 4 上（4.9.x.y{1=1} 等 adClientParams 形状）；正常短片的 item_watch 响应
+  // 没有顶层 field 4（多次抓包一致），因此剥掉它是安全的：有 4 才剥，没有原样放行。
+  const __stripShortsAdCard = function (bytes) {
+    if (!bytes || !bytes.length) return bytes;
+    const __rv = function (pos) {
+      let v = 0, s = 0, c;
+      do { c = bytes[pos.i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);
+      return v;
+    };
+    const out = [];
+    const pos = { i: 0 };
+    let dropped = false;
+    while (pos.i < bytes.length) {
+      const tagStart = pos.i;
+      const tag = __rv(pos);
+      if (tag === null) return bytes;
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) {
+        if (__rv(pos) === null) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i));
+      } else if (wire === 2) {
+        const len = __rv(pos);
+        if (len === null || pos.i + len > bytes.length) return bytes;
+        if (no === 4) { dropped = true; pos.i += len; continue; }  // 丢弃：广告卡数据
+        out.push(bytes.subarray(tagStart, pos.i + len));
+        pos.i += len;
+      } else if (wire === 5) {
+        if (pos.i + 4 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 4));
+        pos.i += 4;
+      } else if (wire === 1) {
+        if (pos.i + 8 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 8));
+        pos.i += 8;
+      } else return bytes;  // 未知 wire type：整包原样，宁可不剥也不碰坏
+    }
+    return dropped ? (out.length ? concatBytes(out) : new Uint8Array(0)) : bytes;
+  };
+  function concatBytes(list) {
+    let n = 0;
+    for (const c of list) n += c.length;
+    const u = new Uint8Array(n);
+    let o = 0;
+    for (const c of list) { u.set(c, o); o += c.length; }
+    return u;
+  }
+  const __tryShortsAdCard = function () {
+    // 返回被剥离后的字节；不需要处理时返回 null（调用方直接走上游逻辑）
+    if (!__isResp || !/\/youtubei\/v1\/reel\/reel_item_watch(?:\?|$)/.test(__req.url || "")) return null;
+    const stripped = __stripShortsAdCard(__origResBody);
+    return stripped === __origResBody ? null : stripped;
+  };
   const __store = {
     read: function (k) {
       try { const v = ctx.storage.get(k); return v === null || v === undefined ? null : String(v); } catch (e) { return null; }
@@ -310,6 +365,8 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
       try { resolve(__convert(r)); } catch (e) { console.log("YouTube adapter: " + e); resolve(undefined); }
     };
     try {
+      const __adCard = __tryShortsAdCard();
+      if (__adCard) return finish({ body: __adCard });
       (function ($request, $response, $done, $persistentStore, $httpClient, $argument) {
 """
 ADAPTER_POST = r"""      })(__req, __res, finish, __store, __http, globalThis.$argument);
@@ -466,8 +523,8 @@ def _assert_match(name: str, match: str) -> None:
     rx = re.compile(match)
     api = "https://youtubei.googleapis.com/youtubei/v1/"
     paths = ("navigation/resolve_url", "browse", "next", "player", "search",
-             "reel/reel_watch_sequence", "guide", "account/get_setting", "get_watch",
-             "log_event", "config")
+             "reel/reel_watch_sequence", "reel/reel_item_watch", "guide",
+             "account/get_setting", "get_watch", "log_event", "config")
     for path in paths:
         for suffix in ("", "?key=x"):
             url = api + path + suffix
@@ -582,6 +639,13 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
             cfg["max_size"] = max(int(cfg.get("max_size") or 0), MAX_SIZE_BYTES)
         want = TIMEOUT_BY_NAME.get(cfg["name"], TIMEOUT_BY_KIND[kind])
         cfg["timeout"] = max(int(cfg.get("timeout") or 0), want)
+        if cfg["name"] == "youtube.single.response":
+            # 本仓库补丁：Shorts 广告卡片在 reel_item_watch 响应里（上游 match 未覆盖该路径），
+            # 追加该路由；上游其余路由与锚点保持不变。
+            old = "reel\\/reel_watch_sequence"
+            if old not in cfg["match"]:
+                raise SystemExit("[FAIL] 上游 response match 结构变化，找不到 reel/reel_watch_sequence 路由")
+            cfg["match"] = cfg["match"].replace(old, "reel\\/reel_item_watch|" + old, 1)
         scripts.append({kind: cfg})
         seen_js.add(pkey)
     if seen_js != {v[0] for v in BUNDLE.values()}:

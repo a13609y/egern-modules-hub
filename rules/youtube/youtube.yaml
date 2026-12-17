@@ -167,7 +167,7 @@ scriptings:
     timeout: 15
 - http_response:
     name: youtube.single.response
-    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:navigation\/resolve_url|browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(?:\?.*)?$
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(?:navigation\/resolve_url|browse|next|player|search|reel\/reel_item_watch|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(?:\?.*)?$
     script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube-response.js
     max_size: 20971520
     body_required: true
