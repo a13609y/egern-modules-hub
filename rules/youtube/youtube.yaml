@@ -17,9 +17,9 @@
 name: '📺 YouTube: ✨ 增强'
 description: 'YouTube 去广告、后台播放、画中画、最高画质与原生下载。
 
-  8 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。
+  9 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。
 
-  8 个开关默认全部关闭，只有在模块设置页手动打开后才生效。
+  9 个开关默认全部关闭，只有在模块设置页手动打开后才生效。
 
   去广告重写、QUIC 屏蔽、双语字幕不在开关范围内，启用模块即生效。
 
@@ -77,6 +77,12 @@ env_schema:
     options:
     - 'true'
     - 'false'
+  shortsAdFallback:
+    name: Shorts 广告兜底识别
+    description: 当竖屏广告卡不在已知字段（顶层 field 4）时，按 adClientParams 形状再找一遍；启发式，可能误伤，默认关闭
+    options:
+    - 'true'
+    - 'false'
 rules:
 - and:
     match:
@@ -130,6 +136,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 15
 - http_response:
     name: youtube.single.download
@@ -147,6 +154,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 30
 - http_request:
     name: youtube.single.download-player
@@ -164,6 +172,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 15
 - http_response:
     name: youtube.single.response
@@ -181,6 +190,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 30
 - http_response:
     name: youtube.single.ump
@@ -198,6 +208,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 30
 - http_request:
     name: youtube.single.init
@@ -215,6 +226,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 15
 - http_request:
     name: youtube.single.auto-hd
@@ -232,6 +244,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 15
 - http_request:
     name: youtube.single.log-event
@@ -249,6 +262,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 15
 - http_response:
     name: youtube.single.dual-subs
@@ -265,6 +279,7 @@ scriptings:
       jumpAhead: 'false'
       blockStore: 'false'
       nativeDownload: 'false'
+      shortsAdFallback: 'false'
     timeout: 90
 mitm:
   hostnames:

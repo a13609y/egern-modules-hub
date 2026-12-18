@@ -66,12 +66,13 @@ function topFields(buf) {
   return out;
 }
 
-function makeCtx(url, body) {
+function makeCtx(url, body, env) {
   const ab = body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
   let consumed = false;
   const headers = { get: () => null, set: () => {}, delete: () => {} };
+  globalThis.$argument = undefined;
   return {
-    env: {},
+    env: env || {},
     storage: { get: () => null, set: () => {}, delete: () => {} },
     notify: () => {},
     request: { url, method: "POST", headers, body: null },
@@ -156,6 +157,62 @@ await t("JSON 数组开头（[）同样放行", async () => {
   const out = await script(makeCtx(ITEM_URL, arr));
   const got = out && out.body instanceof Uint8Array ? out.body : arr;
   assert.deepStrictEqual(Array.from(got), Array.from(arr), "数组型 JSON 被改动");
+});
+
+/* ── 兜底识别（开关：shortsAdFallback，默认关） ── */
+// 广告形状：4.9.{1,3,4,5,13,15}.3 = {1:1}，共 6 处；换成大体积顶层字段承载
+const shapeInner = concatBytes([1, 3, 4, 5, 13, 15].map((n) => fieldBytes(n, fieldBytes(3, fieldVarint(1, 1)))));
+const fallbackBody = concatBytes([
+  fieldBytes(1, new Uint8Array(80000)),                                   // 正常内容
+  fieldBytes(3, fieldVarint(1001, 1)),
+  fieldBytes(77, concatBytes([fieldBytes(9, shapeInner), new Uint8Array(60000)])),  // 伪装成未知字段的广告载荷
+  fieldVarint(7, 0),
+  fieldBytes(10, fieldBytes(1, "p")),
+]);
+const fallbackBodyNoShape = concatBytes([
+  fieldBytes(1, new Uint8Array(80000)),
+  fieldBytes(3, fieldVarint(1001, 1)),
+  fieldBytes(77, new Uint8Array(60000)),                                   // 大字段但没有广告形状
+  fieldVarint(7, 0),
+  fieldBytes(10, fieldBytes(1, "p")),
+]);
+const smallShapeBody = concatBytes([
+  fieldBytes(1, new Uint8Array(20000)),
+  fieldBytes(77, fieldBytes(9, shapeInner)),
+  fieldVarint(7, 0),
+]);
+
+await t("兜底默认关闭：未知字段里的广告形状不动", async () => {
+  const out = await script(makeCtx(ITEM_URL, fallbackBody));
+  const got = out && out.body instanceof Uint8Array ? out.body : fallbackBody;
+  assert.deepStrictEqual(Array.from(got), Array.from(fallbackBody), "开关关闭时不应剥离");
+});
+
+await t("兜底打开：未知字段里的广告形状被剥掉，其余字段保留", async () => {
+  const out = await script(makeCtx(ITEM_URL, fallbackBody, { shortsAdFallback: "true" }));
+  assert.ok(out && out.body instanceof Uint8Array, "兜底应返回二进制响应");
+  const nos = topFields(out.body).map((f) => f.no);
+  assert.deepStrictEqual(nos, [1, 3, 7, 10], "应只剥掉 field 77");
+  assert.ok(!Buffer.from(out.body).includes(Buffer.from(shapeInner)), "广告形状仍残留");
+});
+
+await t("兜底打开但响应无广告形状：原样返回", async () => {
+  const out = await script(makeCtx(ITEM_URL, fallbackBodyNoShape, { shortsAdFallback: "true" }));
+  const got = out && out.body instanceof Uint8Array ? out.body : fallbackBodyNoShape;
+  assert.deepStrictEqual(Array.from(got), Array.from(fallbackBodyNoShape), "无形状时不应剥离");
+});
+
+await t("兜底打开但响应小于体积门槛：原样返回", async () => {
+  const out = await script(makeCtx(ITEM_URL, smallShapeBody, { shortsAdFallback: "true" }));
+  const got = out && out.body instanceof Uint8Array ? out.body : smallShapeBody;
+  assert.deepStrictEqual(Array.from(got), Array.from(smallShapeBody), "小响应不应进入兜底");
+});
+
+await t("兜底打开且已知字段 4 存在：仍按 field 4 剥，不叠加兜底", async () => {
+  const mixed = concatBytes([adBody, fieldBytes(77, concatBytes([fieldBytes(9, shapeInner), new Uint8Array(40000)]))]);
+  const out = await script(makeCtx(ITEM_URL, mixed, { shortsAdFallback: "true" }));
+  const nos = topFields(out.body).map((f) => f.no);
+  assert.deepStrictEqual(nos, [1, 3, 7, 10, 12, 21, 777, 77], "只应剥 field 4，field 77 保留");
 });
 
 await t("剥两次结果稳定（幂等）", async () => {

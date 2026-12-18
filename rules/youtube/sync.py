@@ -67,6 +67,8 @@ TOGGLES = [
     ("jumpAhead", False,"启用 Jump Ahead", "启用原生「Jump Ahead」跳转按钮，并去除其推广提示"),
     ("blockStore", False,"隐藏商店和购物板块", "隐藏视频下方和频道主页中的创作者商店、购物板块"),
     ("nativeDownload", False,"原生下载（实验性）", "实验性原生下载；未设置画质时使用 720p，服务器限制仍可能生效"),
+    ("shortsAdFallback", False, "Shorts 广告兜底识别",
+     "当竖屏广告卡不在已知字段（顶层 field 4）时，按 adClientParams 形状再找一遍；启发式，可能误伤，默认关闭"),
 ]
 TOGGLE_KEYS = [t[0] for t in TOGGLES]
 BUNDLE = {"youtube-request.js": ("request", "youtube-request.js"),
@@ -282,11 +284,87 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
     for (const c of list) { u.set(c, o); o += c.length; }
     return u;
   }
+  // 兜底识别（启发式，默认关；模块设置里的「Shorts 广告兜底识别」）：
+  // 统计子树里「子消息恰好是 {1: varint 1}」的个数——这是 AdClientParams{isAd=true} 的最小形状，
+  // 真机广告响应里出现在 4.9.{1,3,4,5,13,15}.3 共 6 处。形状 + 体积双门槛，宁可漏也不误伤。
+  const __AD_SHAPE_HITS = 3;          // 至少命中 3 处才算广告载荷
+  const __AD_FIELD_MIN = 32768;       // 候选字段自身至少 32 KiB
+  const __AD_BODY_MIN = 120000;       // 整个响应至少 120 KB（正常短片 86–96 KB 不进入兜底）
+  const __adShapeHits = function (b, depth, budget) {
+    if (depth > 6 || budget.n > 60000) return 0;
+    let i = 0, hits = 0;
+    while (i < b.length) {
+      let tag = 0, s = 0, c;
+      do { c = b[i++]; if (c === undefined) return hits; tag += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      budget.n++;
+      if (wire === 0) {
+        let d;
+        do { d = b[i++]; if (d === undefined) return hits; } while (d & 0x80);
+      } else if (wire === 2) {
+        let len = 0, s2 = 0, d2;
+        do { d2 = b[i++]; if (d2 === undefined) return hits; len += (d2 & 0x7f) * Math.pow(2, s2); s2 += 7; } while (d2 & 0x80);
+        if (i + len > b.length) return hits;
+        const sub = b.subarray(i, i + len);
+        if (len === 2 && sub[0] === 0x08 && sub[1] === 0x01) {
+          hits++;
+          if (hits >= __AD_SHAPE_HITS) return hits;
+        } else if (len > 2) {
+          hits += __adShapeHits(sub, depth + 1, budget);
+          if (hits >= __AD_SHAPE_HITS) return hits;
+        }
+        i += len;
+      } else if (wire === 5) { i += 4; }
+      else if (wire === 1) { i += 8; }
+      else return hits;
+    }
+    return hits;
+  };
+  const __adFallbackOn = function () {
+    try {
+      const a = JSON.parse(globalThis.$argument || "{}");
+      return !!a.shortsAdFallback;
+    } catch (e) { return false; }
+  };
   const __tryShortsAdCard = function () {
     // 返回被剥离后的字节；不需要处理时返回 null（调用方直接走上游逻辑）
     if (!__isResp || !/\/youtubei\/v1\/reel\/reel_item_watch(?:\?|$)/.test(__req.url || "")) return null;
     const stripped = __stripShortsAdCard(__origResBody);
     return stripped === __origResBody ? null : stripped;
+  };
+  const __tryShortsAdCardFallback = function () {
+    // 只有「已知字段 4 不存在」且开关打开时才走这里
+    if (!__isResp || !__adFallbackOn()) return null;
+    if (!/\/youtubei\/v1\/reel\/reel_item_watch(?:\?|$)/.test(__req.url || "")) return null;
+    const body = __origResBody;
+    if (!body || body.length < __AD_BODY_MIN) return null;
+    if (body[0] === 0x7b || body[0] === 0x5b) return null;  // JSON 不碰
+    // 找最大且形状命中的顶层字段，只剥这一个
+    let best = null, bestLen = 0, start = 0, i = 0;
+    while (i < body.length) {
+      const tagStart = i;
+      let tag = 0, sh = 0, c;
+      do { c = body[i++]; if (c === undefined) return null; tag += (c & 0x7f) * Math.pow(2, sh); sh += 7; } while (c & 0x80);
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) {
+        let d;
+        do { d = body[i++]; if (d === undefined) return null; } while (d & 0x80);
+      } else if (wire === 2) {
+        let len = 0, s2 = 0, d2;
+        do { d2 = body[i++]; if (d2 === undefined) return null; len += (d2 & 0x7f) * Math.pow(2, s2); s2 += 7; } while (d2 & 0x80);
+        if (i + len > body.length) return null;
+        if (len >= __AD_FIELD_MIN && len > bestLen) {
+          const hits = __adShapeHits(body.subarray(i, i + len), 0, { n: 0 });
+          if (hits >= __AD_SHAPE_HITS) { best = { start: tagStart, end: i + len }; bestLen = len; }
+        }
+        i += len;
+      } else if (wire === 5) { i += 4; }
+      else if (wire === 1) { i += 8; }
+      else return null;
+      start = 0;
+    }
+    if (!best) return null;
+    return concatBytes([body.subarray(0, best.start), body.subarray(best.end)]);
   };
   const __store = {
     read: function (k) {
@@ -367,7 +445,7 @@ ADAPTER_PRE = r"""  // ==== YT_EGERN_ADAPTER begin：Surge 接口 → Egern ctx�
       try { resolve(__convert(r)); } catch (e) { console.log("YouTube adapter: " + e); resolve(undefined); }
     };
     try {
-      const __adCard = __tryShortsAdCard();
+      const __adCard = __tryShortsAdCard() || __tryShortsAdCardFallback();
       if (__adCard) return finish({ body: __adCard });
       (function ($request, $response, $done, $persistentStore, $httpClient, $argument) {
 """
@@ -656,8 +734,8 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
     out = {
         "name": "📺 YouTube: ✨ 增强",
         "description": ("YouTube 去广告、后台播放、画中画、最高画质与原生下载。\n"
-                        "8 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。\n"
-                        "8 个开关默认全部关闭，只有在模块设置页手动打开后才生效。\n"
+                        "9 个开关是本仓库生成的 Egern 原生 env_schema（不再是 compat_arguments 占位符）。\n"
+                        "9 个开关默认全部关闭，只有在模块设置页手动打开后才生效。\n"
                         "去广告重写、QUIC 屏蔽、双语字幕不在开关范围内，启用模块即生效。\n"
                         "上游：IBL3ND/module@%s · IBL3ND/js@%s · 原始来源 Maasea（Apache-2.0）→ gholts。"
                         % (shas["IBL3ND/module"][:8], shas["IBL3ND/js"][:8])),

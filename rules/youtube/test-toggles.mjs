@@ -1,4 +1,4 @@
-// rules/youtube/test-toggles.mjs —— 离线回归：8 个开关默认关 + 开关桥「缺失/false/true/非法」
+// rules/youtube/test-toggles.mjs —— 离线回归：全部开关默认关 + 开关桥「缺失/false/true/非法」
 // 运行：node rules/youtube/test-toggles.mjs      （无网络、无凭据，读生成物）
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,16 +7,17 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KEYS = ["blockUpload", "blockShorts", "autoHd", "blockGames",
-              "blockVerticalLive", "jumpAhead", "blockStore", "nativeDownload"];
+              "blockVerticalLive", "jumpAhead", "blockStore", "nativeDownload",
+              "shortsAdFallback"];
 let fails = 0;
 const check = (cond, msg) => { if (!cond) { fails++; console.log("  [FAIL] " + msg); } else console.log("  [ok] " + msg); };
 
 // ── 1. YAML：env_schema 保留 options（渲染 Toggle），scriptings 的 env 默认全 false
 const yaml = readFileSync(join(HERE, "youtube.yaml"), "utf8");
-check(KEYS.every(k => new RegExp(`\\n  ${k}:\\n    name:`).test(yaml)), "env_schema 含 8 个键");
+check(KEYS.every(k => new RegExp(`\\n  ${k}:\\n    name:`).test(yaml)), `env_schema 含 ${KEYS.length} 个键`);
 const envBlocks = (yaml.match(/    env:\n/g) || []).length;
 check((yaml.match(/    options:\n    - 'true'\n    - 'false'\n/g) || []).length === KEYS.length,
-      "8 个 env_schema 条目均保留 options ['true','false']");
+      `${KEYS.length} 个 env_schema 条目均保留 options ['true','false']`);
 for (const k of KEYS) {
   const on = (yaml.match(new RegExp(`      ${k}: 'true'`, "g")) || []).length;
   const off = (yaml.match(new RegExp(`      ${k}: 'false'`, "g")) || []).length;
@@ -59,7 +60,7 @@ for (const [label, env, want] of cases) {
   const arg = await run(env);
   check(KEYS.every(k => arg[k] === false || (k === "blockUpload" && want === true)),
         `${label} → blockUpload=${arg.blockUpload}（期望 ${want}）`);
-  check(typeof arg === "object" && Object.keys(arg).length === 8, `${label} → $argument 仍含 8 个键`);
+  check(typeof arg === "object" && Object.keys(arg).length === KEYS.length, `${label} → $argument 含 ${KEYS.length} 个键`);
   if (want) check(KEYS.filter(k => arg[k] === true).length === 1, `${label} → 仅打开的键为 true`);
 }
 rmSync(dir, { recursive: true, force: true });
