@@ -274,6 +274,7 @@ const BASE_STATE = {
     c0.opts.headers.Referer === BASE_STATE.pageUrl, c0.opts.headers);
   check('checkin: p-mode=1', c0.opts.headers['p-mode'] === '1');
   check('checkin: 默认请求超时 20000ms', c0.opts.timeout === 20000, c0.opts.timeout);
+  check('checkin: 显式 credentials=omit', c0.opts.credentials === 'omit', c0.opts.credentials);
   check('checkin: 默认为空策略时不传 policy', !('policy' in c0.opts), c0.opts.policy);
   const c1 = rig.calls[1];
   check('checkin: manual_sign 路径与 body', /\/brand-burberry\/bybt_point\/manual_sign\?pdduid=123456$/.test(c1.url) &&
@@ -340,7 +341,7 @@ const BASE_STATE = {
 }
 {
   // REQUEST_TIMEOUT clamp 5-120
-  const rig = makeCheckinRig(BASE_STATE, { PDD_REQUEST_TIMEOUT: '999' }, async () => ({ body: { result: {} } }));
+  const rig = makeCheckinRig(BASE_STATE, { PDD_REQUEST_TIMEOUT: '999', PDD_RUN_TIMEOUT: '600' }, async () => ({ body: { result: {} } }));
   await checkin(rig.ctx);
   check('checkin: 请求超时上限 clamp 120 秒', rig.calls[0].opts.timeout === 120000, rig.calls[0].opts.timeout);
   const rig2 = makeCheckinRig(BASE_STATE, { PDD_REQUEST_TIMEOUT: '1' }, async () => ({ body: { result: {} } }));
@@ -364,8 +365,8 @@ const BASE_STATE = {
     throw new Error('network down');
   });
   await checkin(rig.ctx);
-  check('checkin: 复查失败仍通知打卡成功', rig.notifications[0].subtitle === '拼多多打卡成功' &&
-    rig.notifications[0].body === '积分：1', rig.notifications[0]);
+  check('checkin: 复查失败仍通知打卡成功（附复查未完成说明）', rig.notifications[0].subtitle === '拼多多打卡成功' &&
+    rig.notifications[0].body === '积分：1\n（复查未完成，以签到接口返回成功为准）', rig.notifications[0]);
 }
 
 {
@@ -415,6 +416,54 @@ const BASE_STATE = {
   check('checkin: 收尾写状态不覆盖运行期间新 CK', st.token === 'tok-race-new' &&
     st.cookies.race_flag === 'yes' && st.lastResult === 'signed' &&
     /^\d{4}-\d{2}-\d{2}$/.test(st.lastRunDate), st);
+}
+
+{
+  // 复审2：任务超时与单次请求超时协调（剩余预算 < REQUEST_TIMEOUT 时收紧）
+  const rig = makeCheckinRig(BASE_STATE, { PDD_RUN_TIMEOUT: '8', PDD_REQUEST_TIMEOUT: '20' }, async () => ({ body: { result: {} } }));
+  await checkin(rig.ctx);
+  const t = rig.calls[0].opts.timeout;
+  check('checkin: 单次请求超时被任务剩余时间收紧', t >= 1000 && t <= 6000 && t < 20000, t);
+}
+{
+  // 复审2：当天已成功打卡，重复触发静默跳过
+  const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  const rig = makeCheckinRig({ ...BASE_STATE, lastRunDate: today, lastResult: 'signed' }, {}, async () => ({ body: { result: {} } }));
+  await checkin(rig.ctx);
+  check('checkin: 当天已成功打卡静默跳过（0 请求 0 通知）', rig.calls.length === 0 && rig.notifications.length === 0,
+    { calls: rig.calls.length, notifications: rig.notifications });
+}
+{
+  // 复审2：复查仍显示可打卡 → 报待确认，不写 signed
+  const rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
+    if (idx === 0) return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }] }, point: 5 } } };
+    if (idx === 1) return { body: { result: { toast: '打卡成功' } } };
+    return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }] }, point: 5 } } };
+  });
+  await checkin(rig.ctx);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: 复查仍可打卡报结果待确认', rig.notifications.length === 1 &&
+    rig.notifications[0].subtitle === '打卡结果待确认' &&
+    /复查状态为「can」/.test(rig.notifications[0].body) &&
+    rig.notifications[0].body.includes('打卡成功'), rig.notifications[0]);
+  check('checkin: 复查仍可打卡不写 signed', st.lastResult === 'unconfirmed', st.lastResult);
+}
+{
+  // 复审2：抓到 token 但还没 uid → 不报获取成功；补全 uid 后报成功
+  const r1 = await runCapture({ cookies: {} }, {
+    url: 'https://m.pinduoduo.net/x',
+    headers: headersOf({ accesstoken: 'tok-only' })
+  });
+  check('capture: 只有 token 没 uid 时报待补全', r1.notifications.length === 1 &&
+    r1.notifications[0].subtitle === 'CK 已捕获（待补全）' &&
+    r1.state.token === 'tok-only' && r1.state.uid === undefined,
+    { n: r1.notifications, st: r1.state });
+  const r2 = await runCapture(r1.state, {
+    url: 'https://m.pinduoduo.net/x?pdduid=555',
+    headers: headersOf({ cookie: 'pdd_user_id=555', accesstoken: 'tok-only' })
+  });
+  check('capture: 补全 uid 后报 CK 获取成功', r2.notifications.length === 1 &&
+    r2.notifications[0].subtitle === 'CK 获取成功' && r2.state.uid === '555', r2.notifications);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.1
+@version 1.0.2
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
@@ -17,6 +17,7 @@
   - 风控码（54001 / 54002 / 54003 / 43042 / 10018 或文案含 风控/验证/拦截/频繁/异常/anti）→ 标题写「打卡被风控」
 环境变量（由 YAML 模板参数传入，全部可选）：
   PDD_NOTIFY_CHECKIN    true/false  是否发通知（默认 true）
+  PDD_RUN_TIMEOUT       秒         任务超时预算（默认 120，和 schedule timeout 是同一个值）
   PDD_REQUEST_TIMEOUT   秒         单次请求超时（默认 20，clamp 5-120）
   PDD_POLICY            策略名      请求出口策略（空 = 跟随默认）
   PDD_DEFAULT_UA        字符串      没抓到 UA 时的兜底 UA
@@ -25,6 +26,12 @@ v1.0.1（复审修正）：
   - 业务失败判定补上「只有 error_code 没有 success 字段」的错误响应，风控码/错误码不再被当成「暂不可打卡」；
   - 保存 lastRunDate / lastResult 前重新读取状态再写回，避免覆盖运行期间抓包脚本新写入的 CK；
   - POLICY 支持小写 direct / reject / proxy 自动归一（direct→DIRECT 等）。
+v1.0.2（二次复审）：
+  - 任务超时与单次请求超时协调：跑脚本时按 PDD_RUN_TIMEOUT 留 2s 余量算截止时间，
+    每次请求超时收紧到 min(REQUEST_TIMEOUT, 剩余时间-0.2s)，剩余不足就停手，避免被 Egern 掐断前没通知；
+  - 复查 index 后只有状态为 signed 才算确认成功；复查仍可打卡等状态改报「打卡结果待确认」且不写 signed；
+  - 当天已成功（lastRunDate=今天 且 lastResult=signed）时静默跳过，重复触发不再重复发通知；
+  - ctx.http.post 显式 credentials: "omit"，不让 Egern cookie 罐叠加/覆盖手动拼的 Cookie 头。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -126,8 +133,10 @@ function pddNormalizePolicy(policy) {
 
 function pddReadConfig(ctx) {
   const env = (ctx && ctx.env) || {};
+  const runTimeout = pddEnvNum(env, "PDD_RUN_TIMEOUT", 120, 5, 600);
   return {
     notify: pddEnvBool(env, "PDD_NOTIFY_CHECKIN", true),
+    runBudgetMs: Math.max(1000, Math.round(runTimeout * 1000) - 2000),
     requestTimeoutMs: Math.round(pddEnvNum(env, "PDD_REQUEST_TIMEOUT", 20, 5, 120) * 1000),
     policy: pddNormalizePolicy(pddEnvStr(env, "PDD_POLICY", "")),
     defaultUa: pddEnvStr(env, "PDD_DEFAULT_UA", PDD_DEFAULT_UA),
@@ -135,7 +144,9 @@ function pddReadConfig(ctx) {
   };
 }
 
-async function pddPost(ctx, cfg, st, path, payload) {
+async function pddPost(ctx, cfg, st, path, payload, deadline) {
+  const remain = deadline - Date.now();
+  if (remain < 1500) throw new Error("运行时间不足");
   const url = PDD_API_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") +
     "pdduid=" + encodeURIComponent(st.uid || "0");
   const headers = {
@@ -153,7 +164,8 @@ async function pddPost(ctx, cfg, st, path, payload) {
   const opts = {
     headers: headers,
     body: JSON.stringify(payload || {}),
-    timeout: cfg.requestTimeoutMs
+    timeout: Math.min(cfg.requestTimeoutMs, Math.max(1000, remain - 200)),
+    credentials: "omit"
   };
   if (cfg.policy) opts.policy = cfg.policy;
 
@@ -272,6 +284,11 @@ async function pddCron(ctx) {
   };
 
   const st = pddLoad(ctx);
+  const today = pddToday();
+  if (st.lastRunDate === today && st.lastResult === "signed") {
+    pddLog("今日已打卡成功（" + today + "），本轮静默跳过");
+    return;
+  }
   if (!st.token && !st.uid) {
     notify("未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
     return;
@@ -281,10 +298,11 @@ async function pddCron(ctx) {
     return;
   }
   pddLog("开始：uid=" + st.uid + "，token 长度=" + st.token.length);
+  const deadline = Date.now() + cfg.runBudgetMs;
 
   let indexRes;
   try {
-    indexRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
+    indexRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true }, deadline);
   } catch (e) {
     notify("打卡失败", "网络请求失败：" + pddError(e));
     return;
@@ -324,7 +342,7 @@ async function pddCron(ctx) {
 
   let signRes;
   try {
-    signRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/manual_sign", { is_draw: false, isPostRisk: true });
+    signRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/manual_sign", { is_draw: false, isPostRisk: true }, deadline);
   } catch (e) {
     notify("打卡失败", "签到请求失败：" + pddError(e));
     return;
@@ -350,15 +368,31 @@ async function pddCron(ctx) {
   const signResult = (signRes.json && (signRes.json.result || {})) || {};
   const toast = String(signResult.toast || signRes.json.toast || "").trim();
 
-  await pddSleep(1000);
-  let after = before;
-  try {
-    const again = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
-    if (!pddIsFailure(again.json) && !pddIsAuthFail(again.json)) after = pddAnalyzeIndex(again.json);
-  } catch (e) {
-    pddLog("复查失败：" + pddError(e));
+  let recheck = null;
+  if (deadline - Date.now() < 3000) {
+    pddLog("剩余时间不足，跳过复查");
+  } else {
+    await pddSleep(Math.min(1000, Math.max(0, deadline - Date.now() - 2000)));
+    try {
+      const again = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true }, deadline);
+      if (!pddIsFailure(again.json) && !pddIsAuthFail(again.json)) recheck = pddAnalyzeIndex(again.json);
+    } catch (e) {
+      pddLog("复查失败：" + pddError(e));
+    }
   }
 
+  // 复查拿到的状态不是 signed（例如仍显示可打卡）→ 不能当成功报，也不能写 signed
+  if (recheck && recheck.state !== "signed") {
+    const parts = [];
+    if (toast) parts.push(toast);
+    parts.push("签到接口返回成功，但复查状态为「" + recheck.state + "」，可能没有签上");
+    if (pddSummary(recheck)) parts.push(pddSummary(recheck));
+    notify("打卡结果待确认", parts.join("\n"));
+    pddMarkRun(ctx, "unconfirmed");
+    return;
+  }
+
+  const after = recheck || before;
   const lines = [];
   if (toast) lines.push(toast);
   if (after.point !== null && before.point !== null && after.point !== before.point) {
@@ -367,6 +401,7 @@ async function pddCron(ctx) {
     lines.push("积分：" + after.point);
   }
   if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
+  if (!recheck) lines.push("（复查未完成，以签到接口返回成功为准）");
   notify("拼多多打卡成功", lines.join("\n") || "打卡完成");
 
   pddMarkRun(ctx, "signed");

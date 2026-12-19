@@ -16,7 +16,8 @@
   - anti-token 长度 >= 20 才收
   - 只在非 api 域名的 UA 里收 User-Agent（且像手机）
   - Referer 只收打卡页相关地址（xbrand_points_landing / tandy_vase）
-  - token 首次获取或更新才发通知
+  - token 首次获取 / 更新 / 从「只有 token」补全到 token+uid 时才发通知
+    （只抓到 token 还没抓到 pdd_user_id 时不报「获取成功」，避免实际打卡会报 CK 不完整）
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -146,6 +147,7 @@ function pddCaptureRequest(ctx, req) {
 
   let dirty = false;
   const oldToken = st.token || "";
+  const oldUid = st.uid || "";
 
   const cookieMap = pddParseCookie(pddHeader(headers, "cookie"));
   if (Object.keys(cookieMap).length && pddMergeCookies(st[bucketName], cookieMap)) dirty = true;
@@ -196,16 +198,21 @@ function pddCaptureRequest(ctx, req) {
   }
 
   const tokenChanged = !!(st.token && st.token !== oldToken);
+  const wasComplete = !!(oldToken && oldUid);
+  const isComplete = !!(st.token && st.uid);
   if (dirty) {
     st.updatedAt = Date.now();
     pddSave(ctx, st);
-    if (tokenChanged) {
-      pddLog("CK 已" + (oldToken ? "更新" : "获取") + "，Cookie 项数=" +
-        Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无"));
-      if (!oldToken) {
+    if (tokenChanged || (!wasComplete && isComplete)) {
+      pddLog("CK 已" + (tokenChanged ? (oldToken ? "更新" : "获取") : "补全") + "，Cookie 项数=" +
+        Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无") +
+        "，uid=" + (st.uid ? "有" : "无"));
+      if (!wasComplete && isComplete) {
         pddNotify(ctx, "CK 获取成功", "登录凭证已自动保存，每日自动打卡");
-      } else {
+      } else if (tokenChanged && oldToken) {
         pddNotify(ctx, "CK 已更新", "已捕获新的登录凭证");
+      } else if (tokenChanged && !oldToken) {
+        pddNotify(ctx, "CK 已捕获（待补全）", "已获取登录凭证，还缺 pdd_user_id；请再打开一次拼多多百亿补贴会员打卡页");
       }
     }
   }

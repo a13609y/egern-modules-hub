@@ -3,7 +3,7 @@
 拼多多百亿补贴会员打卡（积分签到）的 Egern 原生模块。打开过一次打卡页后自动捕获登录 CK，之后每天定时自动打卡。
 
 - 上游 QX 脚本：[ZenmoFeiShi/Qx · pdddk.snippet / pdddk.js v1.0.0](https://github.com/ZenmoFeiShi/Qx)（作者 TG@ZenMoFiShi）
-- 本模块：把上游改成 Egern 原生写法（`export default async function (ctx)` + `ctx.request` / `ctx.http` / `ctx.storage` / `ctx.notify`，不再是 `$task.fetch` / `$prefs` / `$notify`），并把可调项全部做成模板参数。
+- 本模块：把上游改成 Egern 原生写法（`export default async function (ctx)` + `ctx.request` / `ctx.http` / `ctx.storage` / `ctx.notify`，不再是 `$task.fetch` / `$prefs` / `$notify`），并把可调项做成模板参数（抓包脚本自身超时固定 10 秒）。
 - 目标客户端：Egern 2.21.0 及以上（原生 `ctx` 脚本接口；不会使用 `rewrites` / 旧式脚本引擎）。
 
 ## 订阅地址
@@ -31,9 +31,9 @@ YAML 里所有可变项都通过 `compat_arguments` + `{{{参数名}}}` 占位�
 | `CAPTURE_DISABLED` | `false` | 开启 = 停用 CK 捕获脚本（不再监听拼多多请求）；已保存的 CK 仍可用于打卡。 |
 | `NOTIFY_CAPTURE` | `true` | 首次捕获 / 更新 CK 时是否通知。 |
 | `CHECKIN_DISABLED` | `false` | 开启 = 停用定时打卡任务，只保留 CK 捕获。 |
-| `CRON` | `0 8 * * *` | 打卡定时（支持 5 段或 6 段 cron）。 |
-| `RUN_TIMEOUT` | `60` | 打卡脚本单次运行超时（秒，上限 600）。 |
-| `REQUEST_TIMEOUT` | `20` | 单次接口请求超时（秒，5–120）。 |
+| `CRON` | `0 8 * * *` | 打卡定时（支持 5 段或 6 段 cron）。当天已成功打卡时后续触发静默跳过；当天失败/未确认时再触发会重试（想自动补跑可写 `0,30 8 * * *`）。 |
+| `RUN_TIMEOUT` | `120` | 打卡脚本单次运行超时（秒，上限 600）。脚本会按它留 2 秒余量、把每次请求超时收紧到剩余时间以内，避免在复查前被掐断。 |
+| `REQUEST_TIMEOUT` | `20` | 单次接口请求超时上限（秒，5–120）；实际生效值不会超过任务剩余时间。 |
 | `NOTIFY_CHECKIN` | `true` | 打卡结果是否通知。 |
 | `POLICY` | 空 | 打卡请求的出口策略 / 策略组名（如 `DIRECT`、`Proxy` 或你的策略组名）。留空 = 跟随默认。 |
 | `DEFAULT_UA` | iPhone Safari UA | 还没抓到真实 UA 时的兜底 `User-Agent`。 |
@@ -54,7 +54,7 @@ modules:
 ## 工作原理
 
 - **CK 捕获**（`pdd-checkin-capture.js`，`http_request`）：
-  只读请求头、不改请求（返回 `undefined` 原样放行）。匹配以下三类 URL：
+  只读请求头、不改请求（返回 `undefined` 原样放行）。只抓到 token 还没抓到 `pdd_user_id` 时通知「CK 已捕获（待补全）」，两者都齐了（或后续请求补全）才通知「CK 获取成功」。匹配以下三类 URL：
 
   ```text
   ^https://m.pinduoduo.net/
@@ -67,8 +67,9 @@ modules:
   1. 无 CK / CK 不完整 → 通知提醒去打开打卡页。
   2. `POST /brand-burberry/bybt_point/index` 查状态（`access_from=home`、`isPostRisk=true`）。
   3. 已打卡 / 今天是打卡抽奖日 / 暂不可打卡 → 只通知，不再发签到请求；抽奖日**不自动抽奖**。
-  4. 可打卡 → `POST /brand-burberry/bybt_point/manual_sign`（`is_draw=false`），成功后等 1 秒复查 `index`，通知里带 toast、积分变化、连续打卡天数。
-  5. 失效码（40001 / 40003 / 43058）→ 通知「CK 已失效」；风控码（54001 / 54002 / 54003 / 43042 / 10018）或文案含「风控/验证/拦截/频繁/异常/anti」→ 通知「打卡被风控」。
+  4. 可打卡 → `POST /brand-burberry/bybt_point/manual_sign`（`is_draw=false`），成功后等 1 秒复查 `index`，通知里带 toast、积分变化、连续打卡天数。复查状态不是 `signed`（例如仍显示可打卡）时不报成功、写 `lastResult=unconfirmed` 并通知「打卡结果待确认」；复查请求没完成时按签到接口返回成功处理并附说明。
+  5. 失效码（40001 / 40003 / 43058）→ 通知「CK 已失效」；风控码（54001 / 54002 / 54003 / 43042 / 10018）或文案含「风控/验证/拦截/频繁/异常/anti」→ 通知「打卡被风控」；响应只有非 0 `error_code`、没有 `success:false` 的失败也按失败处理（`error_code:0` 不算失败）。
+  6. 当天已成功（`lastRunDate=今天` 且 `lastResult=signed`）时再次触发会静默跳过；`lastRunDate` / `lastResult` 写回前会重新读取状态，不会覆盖运行期间抓包脚本写入的新 CK。
 
 ## 已知限制
 
