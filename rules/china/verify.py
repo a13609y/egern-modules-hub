@@ -26,6 +26,11 @@ from pathlib import Path
 
 import yaml
 
+try:                                    # libyaml 的 C 实现，10 万条域名时比纯 Python 快一个数量级
+    _Loader = yaml.CSafeLoader
+except AttributeError:                  # 没装 libyaml 时退回纯 Python
+    _Loader = yaml.SafeLoader
+
 HERE = Path(__file__).resolve().parent
 YAML_P = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "china.yaml"
 TXT_P = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "china.txt"
@@ -68,7 +73,7 @@ def domain_ok(d):
 
 def main():
     raw = YAML_P.read_text(encoding="utf-8")
-    doc = yaml.safe_load(raw)
+    doc = yaml.load(raw, Loader=_Loader)
     check(isinstance(doc, dict), "YAML 顶层不是映射")
 
     unknown = set(doc) - ALLOWED_KEYS

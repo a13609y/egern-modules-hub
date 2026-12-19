@@ -44,6 +44,15 @@ rc=$?
 [ "$C" = "$(sha)" ] && ok "旧产物未被破坏" || bad "失败时产物被改写了"
 echo "     $(tail -1 /tmp/t4.log)"
 
+echo "== 4b. felix 域名清单格式错乱（HTML 代替 server=/…/）→ 失败保留旧产物"
+printf '<html><body>404 Not Found</body></html>\n' >/tmp/garbage2.txt
+C=$(sha)
+CHINA_FELIX_URL="file:///tmp/garbage2.txt" python3 sync.py >/tmp/t4b.log 2>&1
+rc=$?
+[ $rc -ne 0 ] && ok "felix 坏上游被下限拦住（rc=$rc）" || bad "felix 坏上游居然通过了校验"
+[ "$C" = "$(sha)" ] && ok "旧产物未被破坏" || bad "失败时产物被改写了"
+echo "     $(tail -1 /tmp/t4b.log)"
+
 echo "== 5. 过宽段 / 跨族条目必须被丢弃"
 python3 - <<'PY'
 import ipaddress

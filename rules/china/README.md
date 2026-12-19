@@ -44,14 +44,14 @@ rules:
 
 | 字段 | 条数 | 含义 |
 |---|---|---|
-| `domain_suffix_set` | 8,339 | 后缀匹配（`qq.com` 同时覆盖其全部子域） |
-| `domain_set` | 79 | 精确匹配（只匹配域名本身，如 `ads3-normal-hl.zijieapi.com`） |
+| `domain_suffix_set` | 110,506 | 后缀匹配（`qq.com` 同时覆盖其全部子域） |
+| `domain_set` | 78 | 精确匹配（只匹配域名本身，如 `ads3-normal-hl.zijieapi.com`） |
 | `domain_regex_set` | 3 | 正则匹配（`awsdns-cn-xx` 这类机器生成的域名） |
-| `ip_cidr_set` | 6,221 | IPv4 段，覆盖 344,334,845 个地址（IPv4 空间的 8.02%） |
-| `ip_cidr6_set` | 3,444 | IPv6 段（占 IPv6 空间的 0.002%，以 `240e::/…`、`2408::/…` 为主） |
-| `no_resolve` | `true` | IP 规则只用「已知目的 IP」判断，不为了匹配而额外做 DNS 解析 |
+| `ip_cidr_set` | 4,106 | IPv4 段，覆盖 285,099,775 个地址（IPv4 空间的 6.64%） |
+| `ip_cidr6_set` | 1,346 | IPv6 段（占 IPv6 空间的 0.001%，以 `240e::/…`、`2408::/…` 为主） |
+| `no_resolve` | `true` | IP 规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析 |
 
-合计 **8,421 条域名 + 9,665 段 IP**，YAML 约 328 KB，文本版约 554 KB。
+合计 **110,587 条域名 + 5,452 段 IP**，YAML 约 1.9 MB，文本版约 3.0 MB。
 
 ### `no_resolve` 为什么写在顶层
 
@@ -73,8 +73,13 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 
 | 上游 | 许可 | 取什么 |
 |---|---|---|
-| [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) | MIT | `data/cn` = `include:tld-cn` + `include:geolocation-cn`，本地递归展开几百个 include 后的域名表 |
+| [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community) | MIT | `data/cn` = `include:tld-cn` + `include:geolocation-cn`，本地递归展开几百个 include 后的域名表（约 9 千条，大站为主） |
+| [felixonmars/dnsmasq-china-list](https://github.com/felixonmars/dnsmasq-china-list) | WTFPL | `accelerated-domains.china.conf`（`server=/域名/上游` 行），约 10.8 万条长尾国内域名（国内企业站、地方站、CDN 站）；文件里除了 `cn` 之外的裸 TLD（`top` / `wang` / 中文 TLD）一律跳过不收 |
 | [gaoyifan/china-operator-ip](https://github.com/gaoyifan/china-operator-ip) | MIT | `ip-lists` 分支 `china.txt`（IPv4）/ `china6.txt`（IPv6），按 BGP/ASN 归到中国运营商的段，每天自动重建 |
+
+只靠 v2fly 的话域名只有 8 千多条；Loyalsoldier `direct.txt` 那 10 万条的主体正是 felix 这份清单（dnsmasq-china-list），
+所以直接引上游本身：体量够大、每天更新、且是 WTFPL（不引入 copyleft）。两份域名合并去重后，
+被父后缀（含 `cn`）覆盖的子域会再 prune 一次。
 
 **没有用什么、为什么：**
 
@@ -88,9 +93,9 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 `.github/workflows/sync-china.yml`，每天 04:47 UTC（北京时间 12:47），与仓库其他同步任务错开；
 `workflow_dispatch` 可手动触发。设计上刻意「稳」：
 
-- 只 GET `codeload.github.com`（1 次 tar 包，346 KB 含全仓 1,557 个 data 文件）+ 2 次
-  `raw.githubusercontent.com`（CDN），**完全不调用 `api.github.com`**，**不带任何 PAT**；
-- 每天约 3 个请求，每个请求最多重试 3 次（退避 2s / 5s），job `timeout-minutes: 10`、生成步骤 5 分钟；
+- 只 GET `codeload.github.com`（1 次 tar 包，约 350 KB 含全仓 1,500+ 个 data 文件）+ 3 次
+  `raw.githubusercontent.com`（felix 域名清单 + IPv4 + IPv6，CDN），**完全不调用 `api.github.com`**，**不带任何 PAT**；
+- 每天约 4 个请求，每个请求最多重试 3 次（退避 2s / 5s），job `timeout-minutes: 10`、生成步骤 5 分钟；
 - `permissions:` 只有 `contents: write`（默认 GITHUB_TOKEN，不新增 secret）；
 - `concurrency: sync-china` + `cancel-in-progress: false` → 串行排队，不会两个任务互相踩；
 - **先校验后落盘**：`sync.py` 抓取 → 解析 → 校验全部通过才写文件，任何一步失败进程非零退出，
@@ -102,8 +107,8 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 
 | 风险 | 拦截 |
 |---|---|
-| 上游残缺 / 改版 | 条数下限：域名 ≥1500、IPv4 ≥1000、IPv6 ≥200 |
-| 误展开成「全世界」 | 条数上限（域名 ≤40000、IPv4 ≤20000）+ IPv4 覆盖 ≤35% / IPv6 ≤5% |
+| 上游残缺 / 改版 | 条数下限：域名 ≥1500、IPv4 ≥1000、IPv6 ≥200；felix 域名清单单独要求 ≥50000 |
+| 误展开成「全世界」 | 条数上限（域名 ≤150000、IPv4 ≤20000）+ IPv4 覆盖 ≤35% / IPv6 ≤5% |
 | 裸 TLD 让规则集失效 | 只允许 `cn`，出现 `com`/`net`/`org` 等直接失败 |
 | 国外大站被收进来 | `google.com`、`youtube.com`、`github.com`、`openai.com` 等命中即失败 |
 | 过宽 IP 段（`0.0.0.0/0` 之类） | IPv4 前缀 < /8、IPv6 < /16 直接丢弃；跨族条目（v6 混进 v4 表）丢弃并告警 |

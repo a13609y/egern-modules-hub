@@ -10,14 +10,15 @@
                  + ip_cidr_set（IPv4）+ ip_cidr6_set（IPv6）+ no_resolve: true
     china.txt    通用文本（Surge / Clash / Loon 的 RULE-SET 行格式）
 
-上游（均为 MIT 许可，见 README）：
+上游（均为 MIT / WTFPL 许可，见 README）：
     v2fly/domain-list-community  data/cn（= include:tld-cn + include:geolocation-cn，本地递归展开）
+    felixonmars/dnsmasq-china-list  accelerated-domains.china.conf（长尾国内域名，server=/域名/上游 格式）
     gaoyifan/china-operator-ip   ip-lists 分支 china.txt（IPv4）/ china6.txt（IPv6）
 
 设计要点：
   * 只 GET raw.githubusercontent.com / codeload（CDN），不调用 api.github.com、不带 token；
     一次 codeload tar 包拿全仓 data 文件，避免为几百个 include 发几百次请求。
-  * 重试有限（默认 3 次，指数退避），总请求数约 3 个。
+  * 重试有限（默认 3 次，指数退避），总请求数约 4 个。
   * 先「抓取 → 解析 → 校验」全部通过，才写文件；任何一步失败都抛异常，
     磁盘上的旧产物保持原样（工作流据此不提交，订阅端继续用上一版）。
   * 输出完全确定（排序、无时间戳），同一上游重跑字节一致 → 工作流可以「无变化不提交」。
@@ -42,6 +43,10 @@ OUT_TXT = Path(os.environ.get("CHINA_OUT_TXT", HERE / "china.txt"))
 V2FLY_TAR = os.environ.get(
     "CHINA_V2FLY_TAR",
     "https://codeload.github.com/v2fly/domain-list-community/tar.gz/refs/heads/master",
+)
+FELIX_URL = os.environ.get(
+    "CHINA_FELIX_URL",
+    "https://raw.githubusercontent.com/felixonmars/dnsmasq-china-list/master/accelerated-domains.china.conf",
 )
 IPV4_URL = os.environ.get(
     "CHINA_IPV4_URL",
@@ -76,13 +81,14 @@ FOREIGN_MUST_NOT = (
 )
 # 条数区间：低于下限说明上游残缺/改版，高于上限说明误展开了 !cn 之类的清单
 LIMITS = {
-    "suffix": (1500, 40000),
+    "suffix": (1500, 150000),
     "exact": (0, 3000),
     "keyword": (0, 200),
     "regex": (0, 400),
     "ipv4": (1000, 20000),
     "ipv6": (200, 40000),
 }
+FELIX_MIN_DOMAINS = 50000   # felix 清单现约 10.8 万条；低于此数说明上游残缺/改版/格式变了
 MAX_V4_FRACTION = 0.35      # 中国 IPv4 段占全球地址空间上限（现约 0.09）
 MAX_V6_FRACTION = 0.05      # IPv6 同理（现约 0.005）
 V4_MIN_PREFIX = 8           # 拒绝比 /8 更宽的 IPv4 段
@@ -223,6 +229,32 @@ def parse_cidr_list(text: str, version: int):
     return sorted(nets, key=lambda s: (int(s.split("/")[1]), ipaddress.ip_network(s).network_address)), bad, dup
 
 
+DNSMASQ_SERVER = re.compile(r"^server=/([^/]+)/")
+
+
+def parse_dnsmasq_domains(text: str):
+    """解析 felixonmars/dnsmasq-china-list 的 server=/域名/上游 行。
+
+    返回 (域名集合, 跳过行数)。跳过的是非 server= 行和过不了 norm_domain 的条目
+    （上游里除了 cn 之外还有 top/wang/中文 TLD 等裸后缀，裸后缀太宽，一律不收）。
+    """
+    doms, skipped = set(), 0
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = DNSMASQ_SERVER.match(line)
+        if not m:
+            skipped += 1
+            continue
+        d = norm_domain(m.group(1))
+        if d:
+            doms.add(d)
+        else:
+            skipped += 1
+    return doms, skipped
+
+
 # ---------------------------------------------------------------- 组装
 
 def collect():
@@ -307,6 +339,19 @@ def collect():
         f"v2fly cn 展开：后缀 {len(suffix)} / 精确 {len(exact)} / 关键词 {len(keyword)} / 正则 {len(regex)}"
     )
 
+    felix, badf = parse_dnsmasq_domains(fetch(FELIX_URL))
+    report.append(f"felix dnsmasq-china-list 域名 {len(felix)} 条（跳过行 {badf}）")
+    if len(felix) < FELIX_MIN_DOMAINS:
+        raise RuntimeError(
+            f"felix 域名 {len(felix)} 条 < 下限 {FELIX_MIN_DOMAINS}（跳过行 {badf}），疑似上游残缺/改版/格式变了"
+        )
+    suffix_before = len(suffix)
+    suffix |= felix
+    report.append(
+        f"合并后缀：{suffix_before} + {len(felix)} → 去重 {len(suffix)}"
+        f"（交集 {suffix_before + len(felix) - len(suffix)}）"
+    )
+
     exact -= suffix
     suffix = prune_subsumed(suffix, keep_exact=exact)
 
@@ -387,7 +432,7 @@ def validate(suffix, exact, keyword, regex, v4, v6):
 HEADER = """\
 # 中国规则集（Egern rule_set）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 上游：v2fly/domain-list-community · gaoyifan/china-operator-ip
+# 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 后缀 {ns} / 精确 {ne} / 关键词 {nk} / 正则 {nr}
 # IPv4 {n4} 段 / IPv6 {n6} 段
 

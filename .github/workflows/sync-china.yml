@@ -2,8 +2,8 @@ name: sync-china
 
 # 中国规则集（rules/china）：每天拉一次上游，校验通过且有变化才提交。
 #
-# 只读 codeload.github.com（1 次 tar）+ raw.githubusercontent.com（2 次），不调用 api.github.com、
-# 不带任何 PAT —— 一天约 3 个请求，不会触发 REST 限流 / 风控。
+# 只读 codeload.github.com（1 次 tar）+ raw.githubusercontent.com（3 次：felix 域名 / IPv4 / IPv6），
+# 不调用 api.github.com、不带任何 PAT —— 一天约 4 个请求，不会触发 REST 限流 / 风控。
 on:
   schedule:
     - cron: "47 4 * * *" # 每天 04:47 UTC（北京时间 12:47），与其他同步任务错开
