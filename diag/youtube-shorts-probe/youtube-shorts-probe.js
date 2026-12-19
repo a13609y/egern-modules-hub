@@ -1,4 +1,4 @@
-/*! YT Shorts 探针 v3.0.0
+/*! YT Shorts 探针 v6.0.0
  *  只读诊断，不改响应：
  *   - reel_watch_sequence：按条目字段签名分组，只报少数派（广告往往是少数派）
  *   - reel_item_watch：深扫字符串与子消息，找出「赞助/Sponsored」所在字段路径、
@@ -111,7 +111,7 @@ function format(n, sigs, order, detail) {
   names.forEach(function (s, i) { label[s] = String.fromCharCode(65 + i); });
   var lines = ["n=" + n + " 种类=" + names.length];
   names.forEach(function (s) {
-    var extra = detail && detail[s] && sigs[s].n <= 2 ? "\n   ↳ " + detail[s] : "";
+    var extra = detail && detail[s] && sigs[s].n <= 8 ? "\n   ↳ " + detail[s] : "";
     lines.push(label[s] + "×" + sigs[s].n + " [" + s + "] idx=" + sigs[s].idx.join("/") + extra);
   });
   lines.push("顺序=" + order.map(function (s) { return label[s]; }).join(""));
