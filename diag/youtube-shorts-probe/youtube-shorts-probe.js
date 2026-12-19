@@ -122,8 +122,10 @@ function format(n, sigs, order, detail) {
 function reportItem(bytes) {
   var hits = [], cands = [], budget = { n: 0 }, skel = [];
   walkItem(bytes, "", hits, cands, 0, budget, skel);
-  if (!hits.length && !cands.length) return "";   // 正常的短片不打扰
+  // v5：没有任何命中但体积异常大（正常短片 86–96KB）也要报，防备字段号漂移后静默
+  if (!hits.length && !cands.length && bytes.length < 120000) return "";
   var lines = [];
+  if (!hits.length && !cands.length) lines.push("SZ big=" + bytes.length + "（无已知标记）");
   if (hits.length) {
     lines.push("STR: " + hits.slice(0, 5).map(function (h) { return h.path + '="' + h.text.slice(0, 24) + '"'; }).join(" | "));
   }
@@ -160,7 +162,7 @@ function walkItem(bytes, path, hits, cands, depth, budget, skel) {
       var g = fs[j];
       if (g.wire !== 2) { skel.push(g.no + ":" + g.wire); continue; }
       var sub = fields(g.data).map(function (h) { return h.no; }).slice(0, 8);
-      skel.push(g.no + "[" + sub.join(",") + "]");
+      skel.push(g.no + "(" + g.data.length + ")[" + sub.join(",") + "]");
     }
   }
 }
