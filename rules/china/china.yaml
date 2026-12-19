@@ -2,7 +2,7 @@
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 口径：中国大陆；v2fly 标 @!cn 的海外站（felix 同名的也剔除）不进直连
-# 后缀 108268 / 精确 10 / 关键词 0 / 正则 3
+# 后缀 108268 / 精确 6 / 关键词 0 / 正则 3
 # IPv4 4106 段 / IPv6 1346 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
@@ -108279,14 +108279,10 @@ domain_suffix_set:
   - zzzzzz.me
 
 domain_set:
-  - account-cn.alibabacloud.com
-  - api.alibabacloud.com
   - api.blipsandchitz.me
-  - cn.alibabacloud.com
   - end-api.shallow.ink
   - end.shallow.ink
   - izattime.qcomgeo2.com
-  - status.alibabacloud.com
   - time.xtracloud.net
   - xtratime.qcomgeo2.com
 

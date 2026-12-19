@@ -76,7 +76,18 @@ LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?$")
 DOMAIN_OK = re.compile(r"^[a-z0-9.][a-z0-9.\-]{1,251}$")
 
 # —— 安全护栏 ——
-# 裸 TLD 一律视为「过宽」：除 cn 与 tld-cn 列出的中文/品牌 TLD 外，其余裸后缀不收。
+# 裸 TLD 一律视为「过宽」：只允许 cn + v2fly tld-cn 里列出的 47 个中文/品牌 TLD。
+# 显式白名单（与 verify.py 的 BARE_TLD_ALLOW 一致）：上游 tld-cn 新增 TLD 时需要人工确认并同步改两处。
+BARE_TLD_ALLOW = {
+    "cn", "alibaba", "alipay", "anquan", "baidu", "citic", "icbc", "shouji", "sina", "sohu",
+    "taobao", "tmall", "unicom", "weibo", "yun",
+    "xn--1qqw23a", "xn--3bst00m", "xn--3ds443g", "xn--55qw42g", "xn--55qx5d", "xn--5tzm5g",
+    "xn--6frz82g", "xn--6qq986b3xl", "xn--8y0a063a", "xn--9et52u", "xn--9krt00a",
+    "xn--czr694b", "xn--czrs0t", "xn--czru2d", "xn--fiq228c5hs", "xn--fiq64b", "xn--fiqs8s",
+    "xn--fiqz9s", "xn--fjq720a", "xn--g2xx48c", "xn--hxt814e", "xn--imr513n", "xn--io0a7i",
+    "xn--kput3i", "xn--nyqy26a", "xn--otu796d", "xn--rhqv96g", "xn--ses554g", "xn--unup4y",
+    "xn--vhquv", "xn--vuq861b", "xn--xhq521b", "xn--zfr164b",
+}
 BARE_TLD_DENY = {               # 只要出现就报错（上游抽风/被投毒的第一信号）
     "com", "net", "org", "io", "co", "me", "cc", "tv", "info", "biz", "xyz",
     "top", "site", "online", "shop", "app", "dev", "cloud", "asia", "mobi",
@@ -343,17 +354,22 @@ def collect():
 
     tree = TarDLC(tf, files)
 
-    # 裸 TLD 白名单 = cn + tld-cn 里列出的裸 TLD（中国 ccTLD 中文版 / 品牌 TLD）
+    # 裸 TLD 白名单：显式 48 个（cn + tld-cn 的 47 个）；tld-cn 新增条目需人工确认后同步改 sync.py / verify.py
     tld_text = tree.read("tld-cn")
     if tld_text is None:
         raise RuntimeError("v2fly tar 里缺少 data/tld-cn")
     tld_bare = {l.split("#", 1)[0].strip().lower()
-                for l in tld_text.splitlines() if l.split("#", 1)[0].strip()}
-    bare_allow = frozenset({"cn"} | {t for t in tld_bare if "." not in t})
-    clash = sorted(bare_allow & BARE_TLD_DENY)
-    if clash or len(bare_allow) > 60:
-        raise RuntimeError(f"tld-cn 裸 TLD 异常：与黑名单冲突 {clash} / 共 {len(bare_allow)} 个")
-    report.append(f"裸 TLD 白名单（cn + tld-cn）：{len(bare_allow)} 个")
+                for l in tld_text.splitlines() if l.split("#", 1)[0].strip() and "." not in l.split("#", 1)[0].strip()}
+    new_tlds = sorted(tld_bare - BARE_TLD_ALLOW)
+    if new_tlds:
+        raise RuntimeError(
+            f"v2fly tld-cn 出现白名单外的新裸 TLD：{new_tlds}；确认后同步更新 sync.py / verify.py 的 BARE_TLD_ALLOW"
+        )
+    clash = sorted(BARE_TLD_ALLOW & BARE_TLD_DENY)
+    if clash:
+        raise RuntimeError(f"BARE_TLD_ALLOW 与黑名单冲突：{clash}")
+    bare_allow = frozenset(BARE_TLD_ALLOW)
+    report.append(f"裸 TLD 白名单（显式）：{len(bare_allow)} 个（tld-cn 里 {len(tld_bare)} 个）")
 
     suffix, exact, keyword, regex = set(), set(), set(), set()
     for root in V2FLY_ROOTS:
@@ -377,15 +393,21 @@ def collect():
     report.append(
         f"v2fly cn 展开（属性过滤后）：后缀 {len(suffix)} / 精确 {len(exact)} / 关键词 {len(keyword)} / 正则 {len(regex)}"
     )
+    # v2fly 单独的下限（在合并 felix、prune 之前检查——prune 后精确只剩 10 条，所以必须卡在这里）
+    if len(suffix) < V2FLY_MIN["suffix"] or len(exact) < V2FLY_MIN["exact"] or len(regex) < V2FLY_MIN["regex"]:
+        raise RuntimeError(
+            f"v2fly cn 展开结果低于下限 {V2FLY_MIN}：实际 后缀 {len(suffix)} / 精确 {len(exact)} / 正则 {len(regex)}，"
+            "疑似 v2fly 上游残缺或属性过滤逻辑失效"
+        )
 
     # 口径：v2fly 标了 @!cn 的域名（中国公司的海外站/海外区域）不进直连集；felix 里出现也剔除
     unfiltered = tree.entries("geolocation-cn", apply_filters=False) + tree.entries("tld-cn", apply_filters=False)
     overseas = {v.strip().lower().rstrip(".")
                 for k, v, a in unfiltered if "!cn" in a and k in ("suffix", "exact")}
     report.append(f"v2fly @!cn 海外站排除名单：{len(overseas)} 条")
-    dropped_v2 = (suffix | exact) & overseas
-    suffix -= overseas
-    exact -= overseas
+    dropped_v2 = [d for d in (suffix | exact) if is_covered(d, overseas)]
+    suffix = {d for d in suffix if not is_covered(d, overseas)}
+    exact = {d for d in exact if not is_covered(d, overseas)}
     if dropped_v2:
         report.append(f"v2fly 集合里剔除 @!cn：{len(dropped_v2)} 条（例：{sorted(dropped_v2)[:5]}）")
 
@@ -398,8 +420,8 @@ def collect():
         )
     if badf > max(BAD_ABS_MIN, len(felix_text.splitlines()) * BAD_RATIO_MAX):
         raise RuntimeError(f"felix 跳过行 {badf} 过多，疑似上游格式变化")
-    hit_overseas = felix & overseas
-    felix -= overseas
+    hit_overseas = {d for d in felix if is_covered(d, overseas)}
+    felix -= hit_overseas
     if hit_overseas:
         report.append(
             f"felix 剔除 v2fly @!cn 海外站：{len(hit_overseas)} 条（例：{sorted(hit_overseas)[:6]}）"
@@ -462,6 +484,21 @@ def validate(suffix, exact, keyword, regex, v4, v6, bare_allow):
     leaked = [d for d in FOREIGN_MUST_NOT if covered(d)]
     if leaked:
         raise ValueError(f"国外域名泄漏进中国规则集（本身或被父后缀覆盖）：{leaked}")
+    # 关键词 / 正则同样会命中国外域名
+    kw_leaked = [(k, d) for k in keyword for d in FOREIGN_MUST_NOT if k in d]
+    if kw_leaked:
+        raise ValueError(f"国外域名会被 domain_keyword_set 命中：{kw_leaked[:5]}")
+    rx_leaked = []
+    for r in regex:
+        try:
+            cre = re.compile(r)
+        except re.error:
+            continue
+        hits = [d for d in FOREIGN_MUST_NOT if cre.search(d)]
+        if hits:
+            rx_leaked.append((r, hits[:3]))
+    if rx_leaked:
+        raise ValueError(f"国外域名会被 domain_regex_set 命中：{rx_leaked}")
 
     # IP 全部可解析 + 同族 + 不含过宽/私有/保留段
     v4_total = 0
@@ -532,20 +569,22 @@ def build(suffix, exact, keyword, regex, v4, v6):
 def build_txt(suffix, exact, keyword, regex, v4, v6):
     """通用文本版：Surge / Clash / Loon 的 RULESET 行；IP 行逐条带 no-resolve。
 
-    DOMAIN-REGEX 是 Clash / Loon 语法；不支持该规则类型的客户端请用 china.yaml。
+    文本版是 YAML 的子集：不含 domain_regex_set 的正则——
+    DOMAIN-REGEX 只有 Clash/mihomo 认，Surge / Loon 的域名规则只有 DOMAIN / DOMAIN-SUFFIX /
+    DOMAIN-KEYWORD / DOMAIN-WILDCARD，遇到未知规则类型会忽略或报错，所以不写进通用文本版。
     """
     L = [
-        "# 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / DOMAIN-KEYWORD / DOMAIN-REGEX / IP-CIDR / IP-CIDR6）",
+        "# 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / DOMAIN-KEYWORD / IP-CIDR / IP-CIDR6）",
         "# 自动生成，请勿手改。生成器：rules/china/sync.py",
         f"# 后缀 {len(suffix)} / 精确 {len(exact)} / 关键词 {len(keyword)} / 正则 {len(regex)}"
         f" / IPv4 {len(v4)} / IPv6 {len(v6)}",
-        "# DOMAIN-REGEX 为 Clash / Loon 语法；不支持该类型的客户端请用 china.yaml",
+        f"# 文本版是 YAML 的子集：不含 domain_regex_set 的 {len(regex)} 条正则"
+        "（DOMAIN-REGEX 仅 Clash/mihomo 语法，Surge/Loon 不支持；需要正则请用 china.yaml）",
         "",
     ]
     L += [f"DOMAIN-SUFFIX,{d}" for d in sorted(suffix)]
     L += [f"DOMAIN,{d}" for d in sorted(exact)]
     L += [f"DOMAIN-KEYWORD,{k}" for k in sorted(keyword)]
-    L += [f"DOMAIN-REGEX,{r}" for r in sorted(regex)]
     L += [f"IP-CIDR,{s},no-resolve" for s in v4]
     L += [f"IP-CIDR6,{s},no-resolve" for s in v6]
     return "\n".join(L) + "\n"

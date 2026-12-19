@@ -6,7 +6,8 @@
 #   4 上游格式错乱 → 非零退出且旧产物不变
 #   5 上游塞 0.0.0.0/0 这种过宽段 → 硬失败、旧产物不动；少量跨族/坏行丢弃不失败
 #   5b 与上一版条数变化过大 → 硬失败；CHINA_ALLOW_BIG_CHANGE=1 放行
-#   6 产物被手改（删 no_resolve）→ verify.py 必须报错
+#   6 产物被手改（删 no_resolve / 塞 per-item no_resolve）→ verify.py 必须报错
+#   7 文本版漏 no-resolve / 混入 DOMAIN-REGEX → verify.py 必须报错
 set -u
 cd "$(dirname "$0")" || exit 1
 FAIL=0
@@ -125,6 +126,15 @@ open('/tmp/bad2.txt','w',encoding='utf-8').write('\n'.join(lines)+'\n')
 EOF
 python3 verify.py china.yaml /tmp/bad2.txt >/tmp/t7.log 2>&1 && bad "漏 no-resolve 居然还通过" || ok "文本版漏 no-resolve 被判失败"
 echo "     $(grep -m1 'no-resolve' /tmp/t7.log)"
+
+echo "== 7b. 文本版混入 DOMAIN-REGEX（Surge/Loon 不支持）→ verify.py 必须报错"
+python3 - <<'EOF'
+lines = open('china.txt', encoding='utf-8').read().splitlines()
+lines.insert(4, 'DOMAIN-REGEX,.+\\.awsdns-cn-[0-9][0-9]\\.(biz|com|net|top)$')
+open('/tmp/bad3.txt','w',encoding='utf-8').write('\n'.join(lines)+'\n')
+EOF
+python3 verify.py china.yaml /tmp/bad3.txt >/tmp/t7b.log 2>&1 && bad "混入 DOMAIN-REGEX 居然还通过" || ok "文本版含 DOMAIN-REGEX 被判失败"
+echo "     $(grep -m1 'DOMAIN-REGEX' /tmp/t7b.log || grep -m1 '^  - ' /tmp/t7b.log)"
 
 echo "== 8. 与仓库国外域名规则集的重叠（信息项，不判失败）"
 python3 - <<'PY'

@@ -168,8 +168,8 @@ def main():
     check(len(t_suf) == len(suffix), f"文本后缀行 {len(t_suf)} ≠ YAML {len(suffix)}")
     check(len(t_dom) == len(exact), f"文本精确行 {len(t_dom)} ≠ YAML {len(exact)}")
     check(len(t_kw) == len(keyword), f"文本关键词行 {len(t_kw)} ≠ YAML {len(keyword)}")
-    check(len(t_rx) == len(regex), f"文本正则行 {len(t_rx)} ≠ YAML {len(regex)}")
-    check({ln.split(",", 1)[1] for ln in t_rx} == set(regex), "文本版正则行与 YAML domain_regex_set 不一致")
+    # 文本版是 YAML 的子集，明确不含 DOMAIN-REGEX（Surge/Loon 不支持该类型）
+    check(len(t_rx) == 0, f"文本版不应含 DOMAIN-REGEX 行（Surge/Loon 不支持），实际 {len(t_rx)} 行")
     check({ln.split(",", 1)[1] for ln in t_kw} == set(keyword), "文本版关键词行与 YAML domain_keyword_set 不一致")
     check(len(t_ip4) == len(v4), f"文本 IPv4 行 {len(t_ip4)} ≠ YAML {len(v4)}")
     check(len(t_ip6) == len(v6), f"文本 IPv6 行 {len(t_ip6)} ≠ YAML {len(v6)}")

@@ -13,7 +13,9 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/china/chi
 https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/china/china.txt
 ```
 
-文本版的 `DOMAIN-REGEX` 行是 Clash / Loon 语法；不支持该规则类型的客户端请用 `china.yaml`。
+文本版是 YAML 的**子集**：不含 `domain_regex_set` 的 3 条正则（`DOMAIN-REGEX` 只有 Clash / mihomo 认，
+Surge / Loon 的域名规则只有 `DOMAIN` / `DOMAIN-SUFFIX` / `DOMAIN-KEYWORD` / `DOMAIN-WILDCARD`）。
+需要那 3 条 `awsdns-cn-*` / `mihayo` 正则的请用 `china.yaml`。
 
 ## 怎么用（Egern）
 
@@ -50,24 +52,26 @@ rules:
 | 字段 | 条数 | 含义 |
 |---|---|---|
 | `domain_suffix_set` | 108,268 | 后缀匹配（`qq.com` 同时覆盖其全部子域；含 `cn` 等 48 个裸 TLD） |
-| `domain_set` | 10 | 精确匹配（只匹配域名本身，如 `account-cn.alibabacloud.com`；已被后缀覆盖的已剪掉） |
+| `domain_set` | 6 | 精确匹配（只匹配域名本身，如 `time.xtracloud.net`；已被后缀覆盖或落在 `@!cn` 海外站下的已剪掉） |
 | `domain_regex_set` | 3 | 正则匹配（`awsdns-cn-xx` 这类机器生成的域名） |
 | `ip_cidr_set` | 4,106 | IPv4 段，覆盖 285,099,775 个地址（IPv4 空间的 6.64%） |
 | `ip_cidr6_set` | 1,346 | IPv6 段（占 IPv6 空间的 0.001%，以 `240e::/…`、`2408::/…` 为主） |
 | `no_resolve` | `true` | IP 规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析 |
 
-合计 **108,281 条域名 + 5,452 段 IP**，YAML 约 1.9 MB，文本版约 3.0 MB。
+合计 **108,277 条域名 + 5,452 段 IP**，YAML 约 1.9 MB，文本版约 3.0 MB。
 
 ## 口径与取舍
 
 - **中国大陆**：v2fly 里标了 `@!cn` 的域名（中国公司的海外站 / 海外区域，如 `jd.hk`、
-  `bilibili.tv`、`biliintl.com`、`alicloud.com`）不进直连集——即使 felix 清单里也有，也一并剔除。
+  `bilibili.tv`、`biliintl.com`、`alicloud.com`）不进直连集——即使 felix 清单里也有、或出现它们的子域，也按后缀覆盖一并剔除。
 - **`@ads` / `@telemetry`**：v2fly 的 `geosite:cn` 本身包含这些带属性的国内广告 / 埋点域名，本集照收；
   主配置的广告 REJECT 规则请放在本集之前。
 - **felix 清单是 DNS 加速名单**，不是「只在大陆」名单：入选标准是「NS 在大陆」或「用大陆 DNS 能解析到大陆 IP 的 CDN 站」，
   里面包含大量长尾小站、随机串域名、过期域名、灰产站——命中也直接连。这是拿它补长尾的代价（换来约 10 万条小站直连）。
 - **裸 TLD**：只收 `cn` 以及 v2fly `tld-cn` 列出的 47 个（`.中国` `.公司` `.网络` `.政务` `.公益`
   以及 `taobao`/`baidu`/`alipay` 等中国品牌 TLD）；felix 里的 `top` / `wang` 等裸 TLD 不收。
+  白名单在 `sync.py` 与 `verify.py` 里**各自硬编码同一份 48 个**；上游 `tld-cn` 新增裸 TLD 时同步会直接失败并提示更新两处，
+  不会出现「生成能过、验收必挂」的静默错位。
 - **`no_resolve: true`**：不在域名表里、又没解析出 IP 的请求不会因为 IP 段命中而直连，会落到默认策略；
   要兜底可以在后面加 `geoip: {match: CN, policy: DIRECT}` 之类的规则。
 
@@ -134,8 +138,8 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 | include 目标被删 / 改名 | v2fly `data/` 缺少任何被 include 的文件 → 硬失败（以前是 warn） |
 | 上游格式变化 | 坏行 / 跳过行超过 max(20 条, 0.5%) → 硬失败（IP 列表、felix 清单都查） |
 | 误展开成「全世界」 | 条数上限（域名 ≤150000、IPv4 ≤20000）+ IPv4 覆盖 ≤12% / IPv6 ≤1% |
-| 裸 TLD 让规则集失效 | 只允许 `cn` + `tld-cn` 的 47 个（显式白名单，出现在 `verify.py`）；`com`/`net`/`top`/`wang` 等直接失败 |
-| 国外大站 / 共享 CDN 被收进来 | `google.com`、`github.com`、`openai.com`、`cloudfront.net`、`akamaized.net`、`fastly.net`、`github.io` 等 26 个：**本身被收或被父后缀覆盖**都失败 |
+| 裸 TLD 让规则集失效 | 只允许固定 48 个白名单（`cn` + `tld-cn` 的 47 个，`sync.py` / `verify.py` 两份一致）；`com`/`net`/`top`/`wang` 等直接失败；`tld-cn` 新增白名单外的裸 TLD 也会失败 |
+| 国外大站 / 共享 CDN 被收进来 | `google.com`、`github.com`、`openai.com`、`cloudfront.net`、`akamaized.net`、`fastly.net`、`github.io` 等 26 个：**后缀/精确覆盖、关键词子串、正则匹配**三种途径都会检查，命中即失败 |
 | 过宽 / 私有 IP 段 | IPv4 前缀 < /8、IPv6 < /16 → 硬失败；私有 / 回环 / 链路本地 / 组播 / 保留段 → 硬失败；跨族条目（v6 混进 v4 表）计入坏行 |
 | 覆盖度掉到 0 | 必须有 `qq.com` / `baidu.com` / `bilibili.com` / `taobao.com` / `alipay.com` / `cn` 锚点 |
 
