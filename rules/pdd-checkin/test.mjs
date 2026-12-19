@@ -368,5 +368,54 @@ const BASE_STATE = {
     rig.notifications[0].body === '积分：1', rig.notifications[0]);
 }
 
+{
+  // 复审：只有 error_code 没有 success 字段的风控响应也要识别成风控
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { error_code: 54001, error_msg: '风控拦截' } }));
+  await checkin(rig.ctx);
+  check('checkin: 只有 error_code 的风控响应识别为被风控', rig.notifications[0].subtitle === '打卡被风控' &&
+    rig.notifications[0].body.includes('错误码：54001'), rig.notifications[0]);
+}
+{
+  // 复审：只有 error_code 的普通失败也按失败通知（不是「暂不可打卡」）
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { error_code: 10001, error_msg: '活动未开始' } }));
+  await checkin(rig.ctx);
+  check('checkin: 只有 error_code 的普通失败按失败处理', rig.notifications[0].subtitle === '打卡失败' &&
+    rig.notifications[0].body === '错误码：10001\n活动未开始', rig.notifications[0]);
+}
+{
+  // 复审：error_code=0 的正常响应不算失败
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({
+    body: { error_code: 0, result: { signIn: { signBtnStatus: 1 }, point: 2 } }
+  }));
+  await checkin(rig.ctx);
+  check('checkin: error_code=0 不误判为失败', rig.notifications[0].subtitle === '今日已打卡', rig.notifications[0]);
+}
+{
+  // 复审：POLICY 小写 direct 归一成 DIRECT；自定义策略名原样保留
+  const rig = makeCheckinRig(BASE_STATE, { PDD_POLICY: ' direct ' }, async () => ({ body: { result: {} } }));
+  await checkin(rig.ctx);
+  check('checkin: POLICY 小写 direct 归一为 DIRECT', rig.calls[0].opts.policy === 'DIRECT', rig.calls[0].opts.policy);
+  const rig2 = makeCheckinRig(BASE_STATE, { PDD_POLICY: '我的节点组' }, async () => ({ body: { result: {} } }));
+  await checkin(rig2.ctx);
+  check('checkin: 自定义策略名原样透传', rig2.calls[0].opts.policy === '我的节点组', rig2.calls[0].opts.policy);
+}
+{
+  // 复审：运行期间抓包脚本写入新 CK，打卡收尾写状态不能覆盖掉
+  let rig;
+  rig = makeCheckinRig(BASE_STATE, {}, async () => {
+    const cur = rig.storage.getJSON('pdd_qx_state_v1');
+    cur.token = 'tok-race-new';
+    cur.cookies.PDDAccessToken = 'tok-race-new';
+    cur.cookies.race_flag = 'yes';
+    rig.storage.setJSON('pdd_qx_state_v1', cur);
+    return { body: { result: { signIn: { signBtnStatus: 1 } } } };
+  });
+  await checkin(rig.ctx);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: 收尾写状态不覆盖运行期间新 CK', st.token === 'tok-race-new' &&
+    st.cookies.race_flag === 'yes' && st.lastResult === 'signed' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(st.lastRunDate), st);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

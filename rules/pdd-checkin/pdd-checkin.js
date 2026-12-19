@@ -2,6 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
+@version 1.0.1
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
@@ -20,6 +21,10 @@
   PDD_POLICY            策略名      请求出口策略（空 = 跟随默认）
   PDD_DEFAULT_UA        字符串      没抓到 UA 时的兜底 UA
   PDD_PAGE_URL          字符串      没抓到打卡页 Referer 时的兜底地址
+v1.0.1（复审修正）：
+  - 业务失败判定补上「只有 error_code 没有 success 字段」的错误响应，风控码/错误码不再被当成「暂不可打卡」；
+  - 保存 lastRunDate / lastResult 前重新读取状态再写回，避免覆盖运行期间抓包脚本新写入的 CK；
+  - POLICY 支持小写 direct / reject / proxy 自动归一（direct→DIRECT 等）。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -109,12 +114,22 @@ function pddBuildCookie(st) {
   return pddCookieLine(map);
 }
 
+function pddNormalizePolicy(policy) {
+  const s = String(policy || "").trim();
+  if (!s) return "";
+  const low = s.toLowerCase();
+  if (low === "direct") return "DIRECT";
+  if (low === "reject") return "REJECT";
+  if (low === "proxy") return "Proxy";
+  return s;
+}
+
 function pddReadConfig(ctx) {
   const env = (ctx && ctx.env) || {};
   return {
     notify: pddEnvBool(env, "PDD_NOTIFY_CHECKIN", true),
     requestTimeoutMs: Math.round(pddEnvNum(env, "PDD_REQUEST_TIMEOUT", 20, 5, 120) * 1000),
-    policy: pddEnvStr(env, "PDD_POLICY", ""),
+    policy: pddNormalizePolicy(pddEnvStr(env, "PDD_POLICY", "")),
     defaultUa: pddEnvStr(env, "PDD_DEFAULT_UA", PDD_DEFAULT_UA),
     defaultPageUrl: pddEnvStr(env, "PDD_PAGE_URL", PDD_PAGE_URL)
   };
@@ -171,6 +186,14 @@ function pddRespMsg(json) {
 function pddIsAuthFail(json) {
   const code = pddRespCode(json);
   return code === 40001 || code === 40003 || code === 43058;
+}
+
+// 业务失败判定：有 success:false，或带着非 0 业务码（有些错误响应只有 error_code 没有 success 字段）
+function pddIsFailure(json) {
+  if (!json || typeof json !== "object") return true;
+  if (json.success === false) return true;
+  const code = pddRespCode(json);
+  return code !== null && code !== 0;
 }
 
 function pddIsRisk(json) {
@@ -233,6 +256,14 @@ function pddToday() {
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
 
+// 打卡只改 lastRunDate / lastResult：写回前重新读一遍，避免把本轮运行期间抓包脚本写入的新 CK 覆盖掉
+function pddMarkRun(ctx, result) {
+  const fresh = pddLoad(ctx);
+  fresh.lastRunDate = pddToday();
+  fresh.lastResult = result;
+  pddSave(ctx, fresh);
+}
+
 async function pddCron(ctx) {
   const cfg = pddReadConfig(ctx);
   const notify = function (subtitle, body) {
@@ -264,7 +295,7 @@ async function pddCron(ctx) {
     notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
-  if (!indexRes.json || indexRes.json.success === false) {
+  if (pddIsFailure(indexRes.json)) {
     const msg = pddRespMsg(indexRes.json) || ("HTTP " + indexRes.status);
     const code = pddRespCode(indexRes.json);
     notify(pddIsRisk(indexRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
@@ -276,24 +307,18 @@ async function pddCron(ctx) {
 
   if (before.state === "signed") {
     notify("今日已打卡", pddSummary(before) || "明日可继续打卡");
-    st.lastRunDate = pddToday();
-    st.lastResult = "signed";
-    pddSave(ctx, st);
+    pddMarkRun(ctx, "signed");
     return;
   }
   if (before.state === "draw") {
     notify("今日为打卡抽奖日", "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
-    st.lastRunDate = pddToday();
-    st.lastResult = "draw";
-    pddSave(ctx, st);
+    pddMarkRun(ctx, "draw");
     return;
   }
   if (before.state !== "can") {
     notify("今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "页面未返回打卡模块") +
       (pddSummary(before) ? "\n" + pddSummary(before) : ""));
-    st.lastRunDate = pddToday();
-    st.lastResult = "unknown";
-    pddSave(ctx, st);
+    pddMarkRun(ctx, "unknown");
     return;
   }
 
@@ -310,7 +335,7 @@ async function pddCron(ctx) {
     notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
-  if (!signRes.json || signRes.json.success === false) {
+  if (pddIsFailure(signRes.json)) {
     const msg = pddRespMsg(signRes.json) || ("HTTP " + signRes.status);
     const code = pddRespCode(signRes.json);
     // 上游正则只认「已打卡/已签到/已签/重复」，补上「打过卡」（如「您今天已经打过卡了」）
@@ -329,7 +354,7 @@ async function pddCron(ctx) {
   let after = before;
   try {
     const again = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
-    if (again.json && again.json.success !== false && !pddIsAuthFail(again.json)) after = pddAnalyzeIndex(again.json);
+    if (!pddIsFailure(again.json) && !pddIsAuthFail(again.json)) after = pddAnalyzeIndex(again.json);
   } catch (e) {
     pddLog("复查失败：" + pddError(e));
   }
@@ -344,9 +369,7 @@ async function pddCron(ctx) {
   if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
   notify("拼多多打卡成功", lines.join("\n") || "打卡完成");
 
-  st.lastRunDate = pddToday();
-  st.lastResult = "signed";
-  pddSave(ctx, st);
+  pddMarkRun(ctx, "signed");
 }
 
 export default async function (ctx) {
