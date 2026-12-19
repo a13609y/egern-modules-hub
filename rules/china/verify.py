@@ -35,22 +35,33 @@ HERE = Path(__file__).resolve().parent
 YAML_P = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "china.yaml"
 TXT_P = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "china.txt"
 
-# 官方文档 https://egernapp.com/zh-CN/docs/configuration/rules/ 列出的 rule_set 字段
+# 本规则集产出且本脚本会校验的顶层键（官方 rule_set 字段的子集）。
+# 其余官方字段（geoip_set / url_regex_set / asn_set …）本集不该出现，出现即失败，避免手改塞进未校验内容。
 ALLOWED_KEYS = {
     "no_resolve", "domain_set", "domain_keyword_set", "domain_suffix_set",
-    "domain_regex_set", "domain_wildcard_set", "geoip_set", "ip_cidr_set",
-    "ip_cidr6_set", "url_regex_set", "asn_set", "user_agent_set", "ssid_set",
-    "bssid_set", "cellular_set", "protocol_set", "dest_port_set",
-    "and_set", "or_set", "not_set",
+    "domain_regex_set", "ip_cidr_set", "ip_cidr6_set",
 }
 LABEL = re.compile(r"^[a-z0-9_](?:[a-z0-9_\-]{0,61}[a-z0-9_])?$")
 
 ANCHORS = ("qq.com", "baidu.com", "bilibili.com", "taobao.com", "alipay.com", "cn")
+# 允许的裸 TLD：cn + v2fly tld-cn 里列出的 47 个（中国 ccTLD 中文版 / 品牌 TLD；与 sync.py 从 tld-cn 读出的白名单一致）
+BARE_TLD_ALLOW = {
+    "cn", "alibaba", "alipay", "anquan", "baidu", "citic", "icbc", "shouji", "sina", "sohu",
+    "taobao", "tmall", "unicom", "weibo", "yun",
+    "xn--1qqw23a", "xn--3bst00m", "xn--3ds443g", "xn--55qw42g", "xn--55qx5d", "xn--5tzm5g",
+    "xn--6frz82g", "xn--6qq986b3xl", "xn--8y0a063a", "xn--9et52u", "xn--9krt00a",
+    "xn--czr694b", "xn--czrs0t", "xn--czru2d", "xn--fiq228c5hs", "xn--fiq64b", "xn--fiqs8s",
+    "xn--fiqz9s", "xn--fjq720a", "xn--g2xx48c", "xn--hxt814e", "xn--imr513n", "xn--io0a7i",
+    "xn--kput3i", "xn--nyqy26a", "xn--otu796d", "xn--rhqv96g", "xn--ses554g", "xn--unup4y",
+    "xn--vhquv", "xn--vuq861b", "xn--xhq521b", "xn--zfr164b",
+}
 FOREIGN_MUST_NOT = (
     "google.com", "youtube.com", "github.com", "gitlab.com", "openai.com",
     "facebook.com", "instagram.com", "twitter.com", "x.com", "netflix.com",
     "telegram.org", "wikipedia.org", "spotify.com", "reddit.com", "whatsapp.com",
     "cloudflare.com", "amazonaws.com", "googlevideo.com",
+    "cloudfront.net", "akamaized.net", "fastly.net", "github.io",
+    "googleusercontent.com", "azureedge.net", "cloudflare.net", "fbcdn.net",
 )
 
 errs, notes = [], []
@@ -103,6 +114,9 @@ def main():
             net = ipaddress.ip_network(s, strict=True)
             check(net.version == 4, f"ip_cidr_set 里有 IPv6：{s}")
             check(net.prefixlen >= 8, f"ip_cidr_set 有过宽段：{s}")
+            check(not (net.is_private or net.is_loopback or net.is_link_local
+                       or net.is_multicast or net.is_reserved or net.is_unspecified),
+                  f"ip_cidr_set 含私有/保留/组播段：{s}")
         except ValueError as exc:
             errs.append(f"ip_cidr_set 非法：{s}（{exc}）")
     for s in v6:
@@ -126,9 +140,9 @@ def main():
         except re.error as exc:
             errs.append(f"domain_regex_set 正则不合法：{r}（{exc}）")
 
-    # 裸 TLD
+    # 裸 TLD：cn + v2fly tld-cn 的 47 个中文/品牌 TLD（显式白名单，其余一律拒绝）
     bare = [d for d in list(suffix) + list(exact) if "." not in d]
-    check(set(bare) <= {"cn"}, f"出现了未授权的裸 TLD：{sorted(set(bare) - {'cn'})}")
+    check(set(bare) <= BARE_TLD_ALLOW, f"出现了未授权的裸 TLD：{sorted(set(bare) - BARE_TLD_ALLOW)}")
 
     # 5. 覆盖度锚点 / 国外泄漏
     joined = set(suffix) | set(exact)
@@ -138,8 +152,8 @@ def main():
 
     missing = [a for a in ANCHORS if not covered(a)]
     check(not missing, f"缺少覆盖度锚点：{missing}")
-    leaked = [d for d in FOREIGN_MUST_NOT if d in joined]
-    check(not leaked, f"国外域名泄漏：{leaked}")
+    leaked = [d for d in FOREIGN_MUST_NOT if d in joined or covered(d)]
+    check(not leaked, f"国外域名泄漏（本身或被父后缀覆盖）：{leaked}")
 
     # 6. 文本版：每个 IP 行都带 no-resolve
     txt = TXT_P.read_text(encoding="utf-8")
@@ -147,10 +161,16 @@ def main():
     body = [ln for ln in lines if ln and not ln.startswith("#")]
     t_suf = [ln for ln in body if ln.startswith("DOMAIN-SUFFIX,")]
     t_dom = [ln for ln in body if ln.startswith("DOMAIN,")]
+    t_kw = [ln for ln in body if ln.startswith("DOMAIN-KEYWORD,")]
+    t_rx = [ln for ln in body if ln.startswith("DOMAIN-REGEX,")]
     t_ip4 = [ln for ln in body if ln.startswith("IP-CIDR,")]
     t_ip6 = [ln for ln in body if ln.startswith("IP-CIDR6,")]
     check(len(t_suf) == len(suffix), f"文本后缀行 {len(t_suf)} ≠ YAML {len(suffix)}")
     check(len(t_dom) == len(exact), f"文本精确行 {len(t_dom)} ≠ YAML {len(exact)}")
+    check(len(t_kw) == len(keyword), f"文本关键词行 {len(t_kw)} ≠ YAML {len(keyword)}")
+    check(len(t_rx) == len(regex), f"文本正则行 {len(t_rx)} ≠ YAML {len(regex)}")
+    check({ln.split(",", 1)[1] for ln in t_rx} == set(regex), "文本版正则行与 YAML domain_regex_set 不一致")
+    check({ln.split(",", 1)[1] for ln in t_kw} == set(keyword), "文本版关键词行与 YAML domain_keyword_set 不一致")
     check(len(t_ip4) == len(v4), f"文本 IPv4 行 {len(t_ip4)} ≠ YAML {len(v4)}")
     check(len(t_ip6) == len(v6), f"文本 IPv6 行 {len(t_ip6)} ≠ YAML {len(v6)}")
     miss4 = [ln for ln in t_ip4 if not ln.endswith(",no-resolve")]

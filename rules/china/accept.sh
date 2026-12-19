@@ -4,7 +4,8 @@
 #   2 独立静态验收 verify.py（schema / 样本 / 每个 IP no_resolve / 格式）
 #   3 上游 404 → 非零退出且旧产物不变
 #   4 上游格式错乱 → 非零退出且旧产物不变
-#   5 上游塞 0.0.0.0/0 这种过宽段 → 被过滤，不进产物
+#   5 上游塞 0.0.0.0/0 这种过宽段 → 硬失败、旧产物不动；少量跨族/坏行丢弃不失败
+#   5b 与上一版条数变化过大 → 硬失败；CHINA_ALLOW_BIG_CHANGE=1 放行
 #   6 产物被手改（删 no_resolve）→ verify.py 必须报错
 set -u
 cd "$(dirname "$0")" || exit 1
@@ -53,28 +54,52 @@ rc=$?
 [ "$C" = "$(sha)" ] && ok "旧产物未被破坏" || bad "失败时产物被改写了"
 echo "     $(tail -1 /tmp/t4b.log)"
 
-echo "== 5. 过宽段 / 跨族条目必须被丢弃"
+echo "== 5. 过宽段 → 硬失败（旧产物不动）；少量坏行/跨族行丢弃不失败"
 python3 - <<'PY'
-import ipaddress
 with open('/tmp/broad.txt','w') as f:
     f.write("0.0.0.0/0\n10.0.0.0/4\n")
     for i in range(1200):
         f.write(f"1.{i//256}.{i%256}.0/24\n")
-    f.write("2001:db8::/32\n")   # 跨族：必须被丢弃
-    f.write("not-a-cidr\n")
 PY
-T=$(mktemp -d)
-CHINA_IPV4_URL="file:///tmp/broad.txt" CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" \
-  python3 sync.py >/tmp/t5.log 2>&1
+C=$(sha)
+CHINA_IPV4_URL="file:///tmp/broad.txt" python3 sync.py >/tmp/t5.log 2>&1
 rc=$?
-if [ $rc -eq 0 ] && ! grep -q '^  - 0\.0\.0\.0/0$' "$T/c.yaml" && ! grep -q '10\.0\.0\.0/4' "$T/c.yaml" \
-   && ! grep -q '2001:db8' "$T/c.yaml"; then
-  ok "0.0.0.0/0、10.0.0.0/4、跨族 IPv6 全部被过滤"
+if [ $rc -ne 0 ] && grep -q '过宽段' /tmp/t5.log && [ "$C" = "$(sha)" ]; then
+  ok "0.0.0.0/0、10.0.0.0/4 触发硬失败且旧产物未动"
 else
-  bad "过宽/跨族条目漏进产物（rc=$rc）"
+  bad "过宽段没有被硬失败（rc=$rc）"
   tail -2 /tmp/t5.log
 fi
-echo "     $(grep -c '^  - ' "$T/c.yaml" 2>/dev/null) 条 IP + 域名条目，IPv4 段数 $(grep -c '^  - 1\.' "$T/c.yaml" 2>/dev/null)"
+echo "     $(tail -1 /tmp/t5.log)"
+python3 - <<'PY'
+with open('/tmp/broad_ok.txt','w') as f:
+    for i in range(1200):
+        f.write(f"1.{i//256}.{i%256}.0/24\n")
+    f.write("2001:db8::/32\n")   # 跨族：丢弃
+    f.write("not-a-cidr\n")      # 坏行：丢弃（量少，不失败）
+PY
+T=$(mktemp -d)
+CHINA_IPV4_URL="file:///tmp/broad_ok.txt" CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" \
+  python3 sync.py >/tmp/t5b.log 2>&1
+rc=$?
+if [ $rc -eq 0 ] && ! grep -q '2001:db8' "$T/c.yaml" && grep -q '^  - 1\.0\.0\.0/24$' "$T/c.yaml"; then
+  ok "跨族条目与少量坏行被丢弃、其余 1200 段正常生成"
+else
+  bad "跨族/坏行处理异常（rc=$rc）"
+  tail -2 /tmp/t5b.log
+fi
+rm -rf "$T"
+
+echo "== 5b. 与上一版条数变化过大 → 硬失败；CHINA_ALLOW_BIG_CHANGE=1 可放行"
+T=$(mktemp -d)
+printf '# 后缀 999999 / 精确 0 / 关键词 0 / 正则 0\n# IPv4 1 段 / IPv6 1 段\n' > "$T/c.yaml"
+cp china.txt "$T/c.txt"
+CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" python3 sync.py >/tmp/t5c.log 2>&1
+rc=$?
+[ $rc -ne 0 ] && grep -q '变化过大' /tmp/t5c.log && ok "条数骤变被拦截（rc=$rc）" || bad "条数骤变居然通过（rc=$rc）"
+CHINA_ALLOW_BIG_CHANGE=1 CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" python3 sync.py >/tmp/t5d.log 2>&1
+rc=$?
+[ $rc -eq 0 ] && ok "CHINA_ALLOW_BIG_CHANGE=1 放行" || bad "放行开关无效（rc=$rc）"
 rm -rf "$T"
 
 echo "== 6. 产物被手改 → verify.py 必须报错"
