@@ -215,6 +215,95 @@ await t("兜底打开且已知字段 4 存在：仍按 field 4 剥，不叠加�
   assert.deepStrictEqual(nos, [1, 3, 7, 10, 12, 21, 777, 77], "只应剥 field 4，field 77 保留");
 });
 
+/* ── 信息流条目（reel_watch_sequence）：command 带 field 394709859 的广告条目 ── */
+const FEED_URL = "https://youtubei.googleapis.com/youtubei/v1/reel/reel_watch_sequence?prettyPrint=false";
+function feedEntries(count, adIdx, adCmdField) {
+  const parts = [];
+  for (let i = 0; i < count; i++) {
+    let cmd;
+    if (adIdx.includes(i)) {
+      cmd = fieldBytes(1, concatBytes([fieldBytes(2, "meta"), fieldBytes(adCmdField, concatBytes([fieldBytes(1, "x")]))]));
+    } else {
+      cmd = fieldBytes(1, fieldBytes(139608561, concatBytes([fieldBytes(2, "VID" + i), fieldBytes(4, "params")])));
+    }
+    parts.push(fieldBytes(2, concatBytes([cmd, fieldBytes(3, fieldVarint(8, 1))])));
+  }
+  return concatBytes(parts);
+}
+
+await t("信息流：command 带 394709859 的条目被删，正常条目逐字节保留", async () => {
+  const input = feedEntries(6, [1, 4], 394709859);
+  const out = await script(makeCtx(FEED_URL, input));
+  assert.ok(out && out.body instanceof Uint8Array, "应返回二进制响应");
+  const got = out.body;
+  assert.ok(!Buffer.from(got).includes(Buffer.from("394709859")), "占位");
+  // 解析顶层 entries 数量：6 - 2 = 4
+  const entries = topFields(got).filter((f) => f.no === 2);
+  assert.strictEqual(entries.length, 4, `应有 4 条（实得 ${entries.length}）`);
+  // 保留下来的每条都应是正常条目（含 reelWatchEndpoint 字段号 139608561）
+  const orig = topFields(input).filter((f) => f.no === 2).map((f) => f.raw);
+  const kept = entries.map((f) => Buffer.from(f.raw).toString("hex"));
+  for (const i of [0, 2, 3, 5]) {
+    assert.ok(kept.includes(Buffer.from(orig[i]).toString("hex")), `正常条目 idx=${i} 应逐字节保留`);
+  }
+});
+
+await t("信息流：广告条目换了命令字段号（无 reelWatchEndpoint + 广告文案）也被删", async () => {
+  const unknownAd = fieldBytes(2, concatBytes([
+    fieldBytes(1, fieldBytes(123456789, "x")),               // 换过号的广告 command
+    fieldBytes(3, new TextEncoder().encode("赞助商广告")),    // 文案在条目里
+  ]));
+  const input = concatBytes([feedEntries(4, [], 394709859), unknownAd]);
+  const out = await script(makeCtx(FEED_URL, input));
+  const entries = topFields(out.body).filter((f) => f.no === 2);
+  assert.strictEqual(entries.length, 4, `应剩 4 条（实得 ${entries.length}）`);
+});
+
+await t("信息流：无 reelWatchEndpoint 但无广告文案的条目保留（不误删）", async () => {
+  const weird = fieldBytes(2, concatBytes([fieldBytes(1, fieldBytes(2, "meta")), fieldBytes(3, "z")]));
+  const input = concatBytes([feedEntries(2, [], 394709859), weird]);
+  const out = await script(makeCtx(FEED_URL, input));
+  const entries = topFields(out.body).filter((f) => f.no === 2);
+  assert.strictEqual(entries.length, 3, "无广告文案的未知条目不应被删");
+});
+
+await t("信息流：没有广告条目时原样返回（不重编码）", async () => {
+  const input = feedEntries(4, [], 394709859);
+  const out = await script(makeCtx(FEED_URL, input));
+  const got = out && out.body instanceof Uint8Array ? out.body : input;
+  assert.deepStrictEqual(Array.from(got), Array.from(input), "无广告条目不应改动");
+});
+
+await t("信息流：isAd 条目（旧载体）仍被上游 removeShortsAds 删掉", async () => {
+  const adEntry = fieldBytes(2, fieldBytes(1, fieldBytes(139608561, concatBytes([
+    fieldBytes(2, "ADV"), fieldBytes(16, fieldVarint(1, 1)),
+  ]))));
+  const normEntry = fieldBytes(2, fieldBytes(1, fieldBytes(139608561, fieldBytes(2, "VID"))));
+  const input = concatBytes([normEntry, adEntry, normEntry]);
+  const out = await script(makeCtx(FEED_URL, input));
+  const got = out.body;
+  const entries = topFields(got).filter((f) => f.no === 2);
+  assert.strictEqual(entries.length, 2, "isAd 条目应被删掉，剩 2 条");
+});
+
+await t("信息流：两种广告条目同时出现都被删", async () => {
+  const withAdCmd = feedEntries(5, [1], 394709859);
+  const isAdEntry = fieldBytes(2, fieldBytes(1, fieldBytes(139608561, concatBytes([
+    fieldBytes(2, "ADV"), fieldBytes(16, fieldVarint(1, 1)),
+  ]))));
+  const input = concatBytes([withAdCmd, isAdEntry]);
+  const out = await script(makeCtx(FEED_URL, input));
+  const entries = topFields(out.body).filter((f) => f.no === 2);
+  assert.strictEqual(entries.length, 4, "应剩 4 条（5-1 广告命令条目，isAd 条目也被删）");
+});
+
+await t("信息流：JSON 响应不动", async () => {
+  const json = new TextEncoder().encode('{"entries":[{"command":{"reelWatchEndpoint":{"videoId":"AAA"}}}]}');
+  const out = await script(makeCtx(FEED_URL, json));
+  const got = out && out.body instanceof Uint8Array ? out.body : json;
+  assert.deepStrictEqual(Array.from(got), Array.from(json), "JSON 信息流被改动");
+});
+
 await t("剥两次结果稳定（幂等）", async () => {
   const first = await script(makeCtx(ITEM_URL, adBody));
   const second = await script(makeCtx(ITEM_URL, first.body));

@@ -64,6 +64,101 @@ export default async function (ctx) {
       return undefined;
     } catch (e) { return undefined; }
   };
+  // Shorts 信息流广告条目剥离（本仓库补丁，非上游）：
+  // 真机探针（diag/youtube-shorts-probe v6，2026-12-19）确认：竖屏信息流里的「赞助商广告」
+  // 条目不用 reelWatchEndpoint，而是 entry.command 里带 field 394709859（wire 2），
+  // 无 adClientParams、无 reelWatchEndpoint，上游只认 isAd 的 removeShortsAds 完全碰不到。
+  // 这里在调用上游之前按字节过滤掉这些条目（只删命中的 field 2 entry，其余原样）。
+  const __FEED_AD_CMD_FIELD = 394709859;
+  const __pbFields = function (b) {
+    const out = [];
+    let i = 0;
+    const rv = function () {
+      let v = 0, sh = 0, c;
+      do { c = b[i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, sh); sh += 7; } while (c & 0x80);
+      return v;
+    };
+    while (i < b.length) {
+      const tag = rv();
+      if (tag === null) return out;
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) { if (rv() === null) return out; out.push({ no: no, wire: 0 }); }
+      else if (wire === 2) {
+        const len = rv();
+        if (len === null || i + len > b.length) return out;
+        out.push({ no: no, wire: 2, data: b.subarray(i, i + len) });
+        i += len;
+      } else if (wire === 5) { i += 4; out.push({ no: no, wire: 5 }); }
+      else if (wire === 1) { i += 8; out.push({ no: no, wire: 1 }); }
+      else return out;
+    }
+    return out;
+  };
+  // 正常短片的 command 里必有 reelWatchEndpoint（139608561）；广告条目两样都没有：
+  // 既没有 reelWatchEndpoint，又带「赞助/广告/Sponsored」文案。所以除了已知字段号
+  // 394709859，再加一条**不依赖字段号**的结构兜底——YouTube 哪天把它改名也能删掉。
+  const __REEL_WATCH_FIELD = 139608561;
+  const __isFeedAdEntry = function (entry) {
+    const ef = __pbFields(entry);
+    let hasReelWatch = false, hasAdCmd = false;
+    for (const f of ef) {
+      if (f.no !== 1 || f.wire !== 2) continue;   // entry.command
+      const cf = __pbFields(f.data);
+      for (const c of cf) {
+        if (c.no === __FEED_AD_CMD_FIELD && c.wire === 2) hasAdCmd = true;
+        if (c.no === __REEL_WATCH_FIELD && c.wire === 2) hasReelWatch = true;
+      }
+    }
+    if (hasAdCmd) return true;
+    if (!hasReelWatch) {
+      let t = "";
+      try { t = new TextDecoder("utf-8", { fatal: false }).decode(entry); } catch (e) { t = ""; }
+      if (/赞助|廣告|广告|ponsored|dvertis/i.test(t)) return true;
+    }
+    return false;
+  };
+  const __stripFeedAdEntries = function (bytes) {
+    if (!bytes || bytes.length < 8) return bytes;
+    if (bytes[0] === 0x7b || bytes[0] === 0x5b) return bytes;  // JSON 原样放行
+    const out = [];
+    let i = 0, changed = false;
+    const rv = function (p) {
+      let v = 0, s = 0, c;
+      do { c = bytes[p.i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);
+      return v;
+    };
+    const pos = { i: 0 };
+    while (pos.i < bytes.length) {
+      const tagStart = pos.i;
+      const tag = rv(pos);
+      if (tag === null) return bytes;
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) {
+        if (rv(pos) === null) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i));
+      } else if (wire === 2) {
+        const len = rv(pos);
+        if (len === null || pos.i + len > bytes.length) return bytes;
+        if (no === 2 && __isFeedAdEntry(bytes.subarray(pos.i, pos.i + len))) {
+          changed = true;
+          pos.i += len;
+          continue;
+        }
+        out.push(bytes.subarray(tagStart, pos.i + len));
+        pos.i += len;
+      } else if (wire === 5) {
+        if (pos.i + 4 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 4));
+        pos.i += 4;
+      } else if (wire === 1) {
+        if (pos.i + 8 > bytes.length) return bytes;
+        out.push(bytes.subarray(tagStart, pos.i + 8));
+        pos.i += 8;
+      } else return bytes;
+    }
+    return changed ? (out.length ? concatBytes(out) : new Uint8Array(0)) : bytes;
+  };
+
   const __isResp = !!ctx.response;
   const __req = { url: "", method: "GET", headers: {}, body: undefined };
   if (ctx.request) {
@@ -75,6 +170,12 @@ export default async function (ctx) {
   const __res = __isResp
     ? { status: ctx.response.status, headers: __plain(ctx.response.headers), body: await __u8(ctx.response) }
     : undefined;
+  if (__res && __res.body && /\/youtubei\/v1\/reel\/reel_watch_sequence(?:\?|$)/.test(__req.url || "")) {
+    try {
+      const __feedStripped = __stripFeedAdEntries(__res.body);
+      if (__feedStripped !== __res.body) __res.body = __feedStripped;
+    } catch (e) {}
+  }
   // 上面已经把 body 流读走（Egern：body 只能消费一次）；
   // 上游省略 body 的未修改或 headers/status-only 分支必须把原字节还回去。
   const __origReqBody = __req.body;
