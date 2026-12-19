@@ -1,0 +1,112 @@
+name: 拼多多打卡（自动获取 CK）
+description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分。Egern 原生 ctx 脚本（http_request + schedule），cron / 超时 / 通知 / 出口策略 / UA 等全部为可设模板参数。
+author: TG@ZenMoFiShi（Egern 原生化：a13609y）
+homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pdd-checkin
+icon: bag.fill
+
+# 模板参数：在模块引用里用 compat_arguments 覆盖，或用模块设置页（compat_arguments_schema 生成 UI）修改。
+# 字符串参数值里请不要带英文双引号、反斜杠或换行（Egern 占位替换是纯文本替换，会破坏 YAML 引号）。
+compat_arguments:
+  CAPTURE_DISABLED: false
+  NOTIFY_CAPTURE: true
+  CHECKIN_DISABLED: false
+  CRON: "0 8 * * *"
+  RUN_TIMEOUT: 60
+  REQUEST_TIMEOUT: 20
+  NOTIFY_CHECKIN: true
+  POLICY: ""
+  DEFAULT_UA: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0"
+  PAGE_URL: "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module"
+
+compat_arguments_schema:
+  CAPTURE_DISABLED:
+    name: "关闭 CK 捕获"
+    description: "开启后不再监听拼多多请求，停止自动更新 CK（已保存的 CK 仍可用于打卡）。"
+    options:
+      - true
+      - false
+    default_value: false
+
+  NOTIFY_CAPTURE:
+    name: "CK 捕获通知"
+    description: "首次获取 CK 或 CK 更新时通知；关闭后只写日志不弹通知。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  CHECKIN_DISABLED:
+    name: "关闭自动打卡"
+    description: "开启后停用定时打卡任务，只保留 CK 捕获。"
+    options:
+      - true
+      - false
+    default_value: false
+
+  CRON:
+    name: "打卡 cron"
+    description: "定时任务触发时间（5 段或 6 段 cron）。默认每天 08:00 跑一次；当天已打卡会静默/只发已打卡通知，重复跑不会重复签。"
+    default_value: "0 8 * * *"
+
+  RUN_TIMEOUT:
+    name: "任务超时（秒）"
+    description: "打卡脚本单次运行超时，上限 600。默认 60 秒足够（最多 3 次请求 + 1 秒复查等待）。"
+    default_value: 60
+
+  REQUEST_TIMEOUT:
+    name: "单次请求超时（秒）"
+    description: "每个拼多多接口请求的超时（5-120 秒，默认 20）。网络慢可以调大。"
+    default_value: 20
+
+  NOTIFY_CHECKIN:
+    name: "打卡结果通知"
+    description: "打卡成功 / 已打卡 / 失败 / 风控 / CK 失效时发通知；关闭后静默运行（日志仍可在 Egern 里看）。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  POLICY:
+    name: "打卡出口策略"
+    description: "打卡请求使用的出口策略或策略组名（如 DIRECT、Proxy 或你自己的策略组名）。留空 = 跟随 Egern 默认策略。"
+    default_value: ""
+
+  DEFAULT_UA:
+    name: "兜底 User-Agent"
+    description: "还没抓到拼多多请求的 User-Agent 时使用这个。一般不用改；抓包成功后会用真实 UA。"
+    default_value: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0"
+
+  PAGE_URL:
+    name: "兜底 Referer"
+    description: "还没抓到打卡页 Referer 时使用这个地址。在拼多多里打开过百亿补贴会员打卡页后会自动换成真实地址。"
+    default_value: "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module"
+
+mitm:
+  hostnames:
+    - m.pinduoduo.net
+    - api.pinduoduo.com
+    - mobile.yangkeduo.com
+
+scriptings:
+  - http_request:
+      name: "拼多多 CK 捕获"
+      match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.0"
+      timeout: 10
+      env:
+        PDD_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
+      disabled: {{{CAPTURE_DISABLED}}}
+
+  - schedule:
+      name: "拼多多自动打卡"
+      cron: "{{{CRON}}}"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.0.0"
+      timeout: {{{RUN_TIMEOUT}}}
+      env:
+        PDD_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
+        PDD_REQUEST_TIMEOUT: "{{{REQUEST_TIMEOUT}}}"
+        PDD_NOTIFY_CHECKIN: "{{{NOTIFY_CHECKIN}}}"
+        PDD_POLICY: "{{{POLICY}}}"
+        PDD_DEFAULT_UA: "{{{DEFAULT_UA}}}"
+        PDD_PAGE_URL: "{{{PAGE_URL}}}"
+      disabled: {{{CHECKIN_DISABLED}}}

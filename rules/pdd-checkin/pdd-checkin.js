@@ -1,0 +1,367 @@
+/*
+@Name：拼多多打卡（定时任务）
+@Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
+@date 2026-12-19
+
+由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
+读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
+调拼多多百亿补贴会员页打卡接口：
+  POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
+  POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/manual_sign
+逻辑与上游 ZenmoFeiShi/Qx pdddk.js v1.0.0 的 pddCron 逐项对应：
+  - 无 CK / CK 不完整 → 通知提醒去打开打卡页
+  - 先查状态：已打卡 / 抽奖日 / 暂不可打卡 → 只通知、不再发签到请求
+  - 可打卡 → 发 manual_sign，等 1 秒复查 index，通知里带积分变化与连续天数
+  - 失效码（40001 / 40003 / 43058）→ 提示重新捕获 CK
+  - 风控码（54001 / 54002 / 54003 / 43042 / 10018 或文案含 风控/验证/拦截/频繁/异常/anti）→ 标题写「打卡被风控」
+环境变量（由 YAML 模板参数传入，全部可选）：
+  PDD_NOTIFY_CHECKIN    true/false  是否发通知（默认 true）
+  PDD_REQUEST_TIMEOUT   秒         单次请求超时（默认 20，clamp 5-120）
+  PDD_POLICY            策略名      请求出口策略（空 = 跟随默认）
+  PDD_DEFAULT_UA        字符串      没抓到 UA 时的兜底 UA
+  PDD_PAGE_URL          字符串      没抓到打卡页 Referer 时的兜底地址
+*/
+const PDD_NAME = "拼多多打卡";
+const PDD_STATE_KEY = "pdd_qx_state_v1";
+const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
+const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
+const PDD_PAGE_URL = "https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing&_pdd_fs=1&_pdd_tc=ffffff&_pdd_sbs=1&access_from=home&anchor_module=point_sign_module";
+
+function pddEnvStr(env, key, fallback) {
+  const raw = env ? env[key] : undefined;
+  if (raw === undefined || raw === null) return fallback;
+  const s = String(raw).trim();
+  return s === "" ? fallback : s;
+}
+
+function pddEnvBool(env, key, fallback) {
+  const raw = env ? env[key] : undefined;
+  if (raw === undefined || raw === null) return fallback;
+  const s = String(raw).trim().toLowerCase();
+  if (s === "") return fallback;
+  if (/^(false|0|off|no)$/.test(s)) return false;
+  if (/^(true|1|on|yes)$/.test(s)) return true;
+  return fallback;
+}
+
+function pddEnvNum(env, key, fallback, min, max) {
+  const raw = env ? env[key] : undefined;
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  let n = Number(raw);
+  if (!isFinite(n)) return fallback;
+  if (n < min) n = min;
+  if (n > max) n = max;
+  return n;
+}
+
+function pddError(err) {
+  return (err && (err.message || err.error)) || String(err || "未知错误");
+}
+
+function pddLog(text) {
+  try { console.log("[拼多多打卡] " + text); } catch (e) {}
+}
+
+function pddSleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function pddNum(val, fallback) {
+  const n = Number(val);
+  return isFinite(n) ? n : fallback;
+}
+
+function pddLoad(ctx) {
+  try {
+    const obj = ctx.storage.getJSON(PDD_STATE_KEY);
+    return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+  } catch (e) {
+    try {
+      const raw = ctx.storage.get(PDD_STATE_KEY);
+      const obj = JSON.parse(raw || "{}");
+      return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+    } catch (e2) {
+      return {};
+    }
+  }
+}
+
+function pddSave(ctx, state) {
+  try {
+    ctx.storage.setJSON(PDD_STATE_KEY, state);
+  } catch (e) {
+    try { ctx.storage.set(PDD_STATE_KEY, JSON.stringify(state)); } catch (e2) {}
+  }
+}
+
+function pddCookieLine(map) {
+  return Object.keys(map || {})
+    .filter(function (k) { return map[k] !== undefined && map[k] !== ""; })
+    .map(function (k) { return k + "=" + map[k]; })
+    .join("; ");
+}
+
+function pddBuildCookie(st) {
+  const map = Object.assign({}, st.cookies || {});
+  if (st.token) map.PDDAccessToken = st.token;
+  if (st.uid) map.pdd_user_id = st.uid;
+  if (st.uin) map.pdd_user_uin = st.uin;
+  return pddCookieLine(map);
+}
+
+function pddReadConfig(ctx) {
+  const env = (ctx && ctx.env) || {};
+  return {
+    notify: pddEnvBool(env, "PDD_NOTIFY_CHECKIN", true),
+    requestTimeoutMs: Math.round(pddEnvNum(env, "PDD_REQUEST_TIMEOUT", 20, 5, 120) * 1000),
+    policy: pddEnvStr(env, "PDD_POLICY", ""),
+    defaultUa: pddEnvStr(env, "PDD_DEFAULT_UA", PDD_DEFAULT_UA),
+    defaultPageUrl: pddEnvStr(env, "PDD_PAGE_URL", PDD_PAGE_URL)
+  };
+}
+
+async function pddPost(ctx, cfg, st, path, payload) {
+  const url = PDD_API_BASE + path + (path.indexOf("?") >= 0 ? "&" : "?") +
+    "pdduid=" + encodeURIComponent(st.uid || "0");
+  const headers = {
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "zh-CN,zh-Hans;q=0.9",
+    "Content-Type": "application/json;charset=UTF-8",
+    "Origin": "https://m.pinduoduo.net",
+    "Referer": st.pageUrl || cfg.defaultPageUrl,
+    "User-Agent": st.ua || cfg.defaultUa,
+    "Cookie": pddBuildCookie(st),
+    "p-mode": "1"
+  };
+  if (st.antiToken) headers["anti-token"] = st.antiToken;
+
+  const opts = {
+    headers: headers,
+    body: JSON.stringify(payload || {}),
+    timeout: cfg.requestTimeoutMs
+  };
+  if (cfg.policy) opts.policy = cfg.policy;
+
+  let resp;
+  try {
+    resp = await ctx.http.post(url, opts);
+  } catch (e) {
+    const msg = pddError(e);
+    throw new Error(/timed?\s*out|timeout|超时/i.test(msg) ? "请求超时" : msg);
+  }
+  let raw = "";
+  try { raw = await resp.text(); } catch (e) { raw = ""; }
+  let json = null;
+  try { json = JSON.parse(raw); } catch (e) { json = null; }
+  return { status: resp && resp.status, json: json, body: raw };
+}
+
+function pddRespCode(json) {
+  if (!json || typeof json !== "object") return null;
+  if (json.error_code !== undefined && json.error_code !== null) return pddNum(json.error_code, null);
+  if (json.errorCode !== undefined && json.errorCode !== null) return pddNum(json.errorCode, null);
+  return null;
+}
+
+function pddRespMsg(json) {
+  if (!json || typeof json !== "object") return "";
+  return String(json.error_msg || json.errorMsg || json.message || json.toast || "");
+}
+
+function pddIsAuthFail(json) {
+  const code = pddRespCode(json);
+  return code === 40001 || code === 40003 || code === 43058;
+}
+
+function pddIsRisk(json) {
+  const code = pddRespCode(json);
+  const msg = pddRespMsg(json);
+  return code === 54001 || code === 54002 || code === 54003 || code === 43042 || code === 10018 ||
+    /风控|验证|拦截|频繁|异常|anti/i.test(msg);
+}
+
+function pddAnalyzeIndex(json) {
+  const root = (json && (json.result || json.data)) || {};
+  const signIn = root.signIn || root.sign_in || {};
+  const rawList = signIn.sevenSignItemList || signIn.seven_sign_item_list || [];
+  const list = Array.isArray(rawList) ? rawList : [];
+  const btn = signIn.signBtnStatus !== undefined ? pddNum(signIn.signBtnStatus, -1) : pddNum(signIn.sign_btn_status, -1);
+  let today = null;
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    if (it && (it.todayItem === true || it.today_item === true)) { today = it; break; }
+  }
+  if (!today) {
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (it && (pddNum(it.status, -1) === 0 || pddNum(it.status, -1) === 3)) { today = it; break; }
+    }
+  }
+  const status = today ? pddNum(today.status, -1) : -1;
+  const isDraw = !!(today && (today.isDraw === true || today.is_draw === true));
+  let state = "unknown";
+  if (isDraw) state = "draw";
+  else if (today && status === 0) state = "can";
+  else if (today && (status === 1 || status === 3)) state = "signed";
+  else if (!today && btn === 0) state = "can";
+  else if (!today && btn > 0) state = "signed";
+  else if (status === 4) state = "notSign";
+  const daysRaw = signIn.signInStatus !== undefined ? signIn.signInStatus : signIn.sign_in_status;
+  const days = daysRaw !== undefined && daysRaw !== null && daysRaw !== "" && isFinite(Number(daysRaw)) ? Number(daysRaw) : null;
+  const pointRaw = root.point !== undefined ? root.point : root.userPoint;
+  const point = pointRaw !== undefined && pointRaw !== null && pointRaw !== "" && isFinite(Number(pointRaw)) ? Number(pointRaw) : null;
+  return {
+    state: state,
+    status: status,
+    btn: btn,
+    isDraw: isDraw,
+    days: days,
+    point: point,
+    hasSignModule: !!(root.signIn || root.sign_in)
+  };
+}
+
+function pddSummary(info) {
+  const parts = [];
+  if (info && info.point !== null && info.point !== undefined) parts.push("积分：" + info.point);
+  if (info && info.days !== null && info.days !== undefined) parts.push("连续打卡：" + info.days + " 天");
+  return parts.join("\n");
+}
+
+function pddToday() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+async function pddCron(ctx) {
+  const cfg = pddReadConfig(ctx);
+  const notify = function (subtitle, body) {
+    if (!cfg.notify) return;
+    try { ctx.notify({ title: PDD_NAME, subtitle: subtitle || "", body: body || "" }); } catch (e) {}
+  };
+
+  const st = pddLoad(ctx);
+  if (!st.token && !st.uid) {
+    notify("未获取到 CK", "请先打开拼多多 → 百亿补贴会员页（打卡页）一次，自动获取登录凭证");
+    return;
+  }
+  if (!st.token || !st.uid) {
+    notify("CK 不完整", "缺少 " + (!st.token ? "PDDAccessToken" : "pdd_user_id") + "，请打开拼多多百亿补贴会员页一次");
+    return;
+  }
+  pddLog("开始：uid=" + st.uid + "，token 长度=" + st.token.length);
+
+  let indexRes;
+  try {
+    indexRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
+  } catch (e) {
+    notify("打卡失败", "网络请求失败：" + pddError(e));
+    return;
+  }
+  pddLog("index HTTP=" + indexRes.status + " body=" + String(indexRes.body || "").slice(0, 200));
+
+  if (pddIsAuthFail(indexRes.json)) {
+    notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    return;
+  }
+  if (!indexRes.json || indexRes.json.success === false) {
+    const msg = pddRespMsg(indexRes.json) || ("HTTP " + indexRes.status);
+    const code = pddRespCode(indexRes.json);
+    notify(pddIsRisk(indexRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+    return;
+  }
+
+  const before = pddAnalyzeIndex(indexRes.json);
+  pddLog("状态=" + before.state + "，btn=" + before.btn + "，今日status=" + before.status + "，积分=" + before.point + "，连续=" + before.days);
+
+  if (before.state === "signed") {
+    notify("今日已打卡", pddSummary(before) || "明日可继续打卡");
+    st.lastRunDate = pddToday();
+    st.lastResult = "signed";
+    pddSave(ctx, st);
+    return;
+  }
+  if (before.state === "draw") {
+    notify("今日为打卡抽奖日", "已跳过，不自动抽奖" + (pddSummary(before) ? "\n" + pddSummary(before) : ""));
+    st.lastRunDate = pddToday();
+    st.lastResult = "draw";
+    pddSave(ctx, st);
+    return;
+  }
+  if (before.state !== "can") {
+    notify("今日暂不可打卡", (before.hasSignModule ? "未找到可打卡状态" : "页面未返回打卡模块") +
+      (pddSummary(before) ? "\n" + pddSummary(before) : ""));
+    st.lastRunDate = pddToday();
+    st.lastResult = "unknown";
+    pddSave(ctx, st);
+    return;
+  }
+
+  let signRes;
+  try {
+    signRes = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/manual_sign", { is_draw: false, isPostRisk: true });
+  } catch (e) {
+    notify("打卡失败", "签到请求失败：" + pddError(e));
+    return;
+  }
+  pddLog("manual_sign HTTP=" + signRes.status + " body=" + String(signRes.body || "").slice(0, 200));
+
+  if (pddIsAuthFail(signRes.json)) {
+    notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    return;
+  }
+  if (!signRes.json || signRes.json.success === false) {
+    const msg = pddRespMsg(signRes.json) || ("HTTP " + signRes.status);
+    const code = pddRespCode(signRes.json);
+    // 上游正则只认「已打卡/已签到/已签/重复」，补上「打过卡」（如「您今天已经打过卡了」）
+    if (/已打卡|已签到|已签|打过卡|重复/.test(msg)) {
+      notify("今日已打卡", (pddSummary(before) ? pddSummary(before) + "\n" : "") + msg);
+      return;
+    }
+    notify(pddIsRisk(signRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
+    return;
+  }
+
+  const signResult = (signRes.json && (signRes.json.result || {})) || {};
+  const toast = String(signResult.toast || signRes.json.toast || "").trim();
+
+  await pddSleep(1000);
+  let after = before;
+  try {
+    const again = await pddPost(ctx, cfg, st, "/brand-burberry/bybt_point/index", { access_from: "home", isPostRisk: true });
+    if (again.json && again.json.success !== false && !pddIsAuthFail(again.json)) after = pddAnalyzeIndex(again.json);
+  } catch (e) {
+    pddLog("复查失败：" + pddError(e));
+  }
+
+  const lines = [];
+  if (toast) lines.push(toast);
+  if (after.point !== null && before.point !== null && after.point !== before.point) {
+    lines.push("积分：" + before.point + " → " + after.point + "（+" + (after.point - before.point) + "）");
+  } else if (after.point !== null) {
+    lines.push("积分：" + after.point);
+  }
+  if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
+  notify("拼多多打卡成功", lines.join("\n") || "打卡完成");
+
+  st.lastRunDate = pddToday();
+  st.lastResult = "signed";
+  pddSave(ctx, st);
+}
+
+export default async function (ctx) {
+  try {
+    if (!ctx || !ctx.http || !ctx.storage) {
+      pddLog("ctx 缺少 http/storage，跳过");
+      return;
+    }
+    await pddCron(ctx);
+  } catch (e) {
+    pddLog("cron 异常：" + pddError(e));
+    try {
+      if (pddEnvBool(ctx && ctx.env, "PDD_NOTIFY_CHECKIN", true)) {
+        ctx.notify({ title: PDD_NAME, subtitle: "打卡异常", body: pddError(e) });
+      }
+    } catch (e2) {}
+  }
+}

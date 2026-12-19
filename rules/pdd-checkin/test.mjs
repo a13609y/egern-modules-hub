@@ -1,0 +1,372 @@
+// 行为测试：模拟 Egern ctx（storage / http / notify / request），离线跑两个脚本。
+// 运行：拷 test.mjs + pdd-checkin.js→pdd-checkin.mjs + pdd-checkin-capture.js→pdd-checkin-capture.mjs 到同一目录后 node test.mjs
+import capture from './pdd-checkin-capture.mjs';
+import checkin from './pdd-checkin.mjs';
+
+let pass = 0;
+let fail = 0;
+const check = (name, cond, extra) => {
+  if (cond) {
+    pass++;
+    console.log('✓', name);
+  } else {
+    fail++;
+    console.log('✗', name, extra === undefined ? '' : JSON.stringify(extra).slice(0, 300));
+  }
+};
+
+function headersOf(obj) {
+  const map = {};
+  Object.keys(obj || {}).forEach((k) => { map[k.toLowerCase()] = obj[k]; });
+  return {
+    get(name) {
+      const k = String(name).toLowerCase();
+      return k in map ? map[k] : null;
+    },
+    has(name) { return String(name).toLowerCase() in map; },
+    forEach(fn) { Object.keys(map).forEach((k) => fn(map[k], k)); }
+  };
+}
+
+function memStorage(initial) {
+  const m = new Map();
+  if (initial) m.set('pdd_qx_state_v1', JSON.stringify(initial));
+  return {
+    _map: m,
+    get(k) { return m.has(k) ? m.get(k) : null; },
+    set(k, v) { m.set(k, String(v)); },
+    getJSON(k) {
+      if (!m.has(k)) return null;
+      try { return JSON.parse(m.get(k)); } catch (e) { return null; }
+    },
+    setJSON(k, v) { m.set(k, JSON.stringify(v)); },
+    delete(k) { m.delete(k); }
+  };
+}
+
+function makeCaptureCtx(initial, env) {
+  const notifications = [];
+  const storage = memStorage(initial);
+  return {
+    ctx: {
+      env: env || {},
+      storage,
+      notify(o) { notifications.push(o); }
+    },
+    notifications,
+    storage
+  };
+}
+
+async function runCapture(state, req, env) {
+  const m = makeCaptureCtx(state, env);
+  const ret = await capture({
+    env: m.ctx.env,
+    storage: m.storage,
+    notify: m.ctx.notify,
+    request: { method: 'GET', url: req.url, headers: req.headers }
+  });
+  return { ret, state: m.storage.getJSON('pdd_qx_state_v1') || {}, notifications: m.notifications };
+}
+
+function makeCheckinRig(state, env, responder) {
+  const calls = [];
+  const notifications = [];
+  const storage = memStorage(state);
+  const ctx = {
+    env: env || {},
+    storage,
+    notify(o) { notifications.push(o); },
+    http: {
+      post: async (url, opts) => {
+        const idx = calls.length;
+        calls.push({ url, opts });
+        const r = await responder(url, opts, idx);
+        const body = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+        return {
+          status: r.status === undefined ? 200 : r.status,
+          headers: headersOf({}),
+          text: async () => body,
+          json: async () => JSON.parse(body)
+        };
+      }
+    }
+  };
+  return { ctx, calls, notifications, storage };
+}
+
+const BASE_STATE = {
+  token: 'tok-abc',
+  uid: '123456',
+  uin: 'uin-9',
+  antiToken: 'anti-0123456789abcdefghijklmnop',
+  ua: 'RealAppUA/1.0 iPhone',
+  pageUrl: 'https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing',
+  cookies: { foo: 'bar', PDDAccessToken: 'tok-abc' },
+  apiCookies: { api_x: '1' }
+};
+
+// ════════════════ 捕获脚本 ════════════════
+{
+  const state0 = { cookies: {} };
+  const r = await runCapture(state0, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=123456&x=1',
+    headers: headersOf({
+      cookie: 'pdd_user_id=123456; pdd_user_uin=uin123; foo=bar',
+      accesstoken: 'tok-header',
+      'anti-token': 'anti-0123456789abcdefghijklmnop',
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X) Mobile/15E148',
+      referer: 'https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing'
+    })
+  });
+  check('capture: 原样放行返回 undefined', r.ret === undefined, r.ret);
+  check('capture: accesstoken 头写入 token', r.state.token === 'tok-header', r.state.token);
+  check('capture: token 同步写入 cookies.PDDAccessToken', r.state.cookies.PDDAccessToken === 'tok-header', r.state.cookies);
+  check('capture: url pdduid 写入 uid', r.state.uid === '123456', r.state.uid);
+  check('capture: pdd_user_uin 写入 uin', r.state.uin === 'uin123', r.state.uin);
+  check('capture: Cookie 合并进 cookies', r.state.cookies.foo === 'bar' && r.state.cookies.pdd_user_id === '123456', r.state.cookies);
+  check('capture: anti-token 长度够就保存', r.state.antiToken === 'anti-0123456789abcdefghijklmnop', r.state.antiToken);
+  check('capture: 手机 UA 保存', /iPhone/.test(r.state.ua || ''), r.state.ua);
+  check('capture: 打卡页 Referer 保存', /xbrand_points_landing/.test(r.state.pageUrl || ''), r.state.pageUrl);
+  check('capture: updatedAt 写入', typeof r.state.updatedAt === 'number' && r.state.updatedAt > 0, r.state.updatedAt);
+  check('capture: 首次获取弹通知', r.notifications.length === 1 && r.notifications[0].title === '拼多多打卡' &&
+    r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+{
+  // 同 token 再抓：不重复通知
+  const r = await runCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/foo',
+    headers: headersOf({ cookie: 'foo=bar; PDDAccessToken=tok-abc', accesstoken: 'tok-abc' })
+  });
+  check('capture: token 未变不通知', r.notifications.length === 0, r.notifications);
+  check('capture: 无新信息不重写 updatedAt', r.state.updatedAt === undefined, r.state.updatedAt);
+}
+{
+  // token 更新 → 通知 CK 已更新
+  const r = await runCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/foo',
+    headers: headersOf({ accesstoken: 'tok-new' })
+  });
+  check('capture: token 变化通知 CK 已更新', r.notifications.length === 1 && r.notifications[0].subtitle === 'CK 已更新', r.notifications);
+  check('capture: token 更新为新值', r.state.token === 'tok-new' && r.state.cookies.PDDAccessToken === 'tok-new', r.state.token);
+}
+{
+  // api 域名：Cookie 进 apiCookies；不收 UA；没有 accesstoken 时从 Cookie 补 token
+  const st = { cookies: {}, apiCookies: {} };
+  const r = await runCapture(st, {
+    url: 'https://api.pinduoduo.com/api/foo?pdduid=0',
+    headers: headersOf({
+      cookie: 'api_c=1; PDDAccessToken=cookie-tok; pdd_user_id=777',
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2) Mobile/15E148'
+    })
+  });
+  check('capture: api 域名 Cookie 进 apiCookies', r.state.apiCookies.api_c === '1' &&
+    r.state.apiCookies.PDDAccessToken === 'cookie-tok', r.state.apiCookies);
+  check('capture: api 域名 Cookie 不补 token（与上游一致，只认网页 Cookie）', r.state.token === undefined, r.state.token);
+  check('capture: api 域名不收 UA', r.state.ua === undefined, r.state.ua);
+  check('capture: 无 token 变化不通知', r.notifications.length === 0, r.notifications);
+}
+{
+  // 网页 Cookie 里的 PDDAccessToken 在没有 accesstoken 请求头时补 token
+  const r = await runCapture({ cookies: {} }, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html',
+    headers: headersOf({ cookie: 'PDDAccessToken=cookie-tok; pdd_user_id=777' })
+  });
+  check('capture: 无请求头 token 时从网页 Cookie 补 PDDAccessToken', r.state.token === 'cookie-tok', r.state.token);
+  check('capture: Cookie 补 token 也通知获取成功', r.notifications.length === 1 && r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+{
+  // 边角：短 anti-token、无关 Referer、pdduid=0 忽略、NOTIFY_CAPTURE=false、普通对象 headers
+  const r = await runCapture({ cookies: {} }, {
+    url: 'https://mobile.yangkeduo.com/x?pdduid=0',
+    headers: {
+      Cookie: 'a=1',
+      'Anti-Token': 'short',
+      Referer: 'https://m.pinduoduo.net/other.html',
+      'User-Agent': 'okhttp/3.0'
+    }
+  }, { PDD_NOTIFY_CAPTURE: 'false' });
+  check('capture: 普通对象 headers 可读', r.state.cookies.a === '1', r.state.cookies);
+  check('capture: 过短 anti-token 忽略', r.state.antiToken === undefined, r.state.antiToken);
+  check('capture: 无关 Referer 忽略', r.state.pageUrl === undefined, r.state.pageUrl);
+  check('capture: pdduid=0 不写入 uid', r.state.uid === undefined, r.state.uid);
+  check('capture: 非 iPhone/Android UA 不保存', r.state.ua === undefined, r.state.ua);
+  check('capture: NOTIFY_CAPTURE=false 不通知', r.notifications.length === 0, r.notifications);
+}
+{
+  const r = await runCapture({ cookies: {} }, {
+    url: 'https://m.pinduoduo.net/x?pdduid=888',
+    headers: headersOf({ cookie: 'pdd_user_id=888', accesstoken: 'tok-x' })
+  });
+  check('capture: NOTIFY_CAPTURE 默认开（无 env 也通知）', r.notifications.length === 1, r.notifications);
+}
+
+// ════════════════ 打卡脚本 ════════════════
+{
+  const rig = makeCheckinRig({}, {}, async () => ({ body: {} }));
+  await checkin(rig.ctx);
+  check('checkin: 无 CK 不开请求', rig.calls.length === 0, rig.calls.length);
+  check('checkin: 无 CK 通知未获取到 CK', rig.notifications.length === 1 && rig.notifications[0].subtitle === '未获取到 CK', rig.notifications);
+}
+{
+  const rig = makeCheckinRig({ token: 'tok', cookies: {} }, {}, async () => ({ body: {} }));
+  await checkin(rig.ctx);
+  check('checkin: 缺 uid 通知 CK 不完整', rig.notifications.length === 1 && rig.notifications[0].subtitle === 'CK 不完整' &&
+    /pdd_user_id/.test(rig.notifications[0].body), rig.notifications);
+  check('checkin: 缺 uid 不发请求', rig.calls.length === 0, rig.calls.length);
+}
+{
+  // 已打卡
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({
+    body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 1 }], signInStatus: 5 }, point: 12.5 } }
+  }));
+  await checkin(rig.ctx);
+  check('checkin: 已打卡只查一次 index', rig.calls.length === 1, rig.calls.length);
+  check('checkin: 已打卡通知', rig.notifications[0].subtitle === '今日已打卡' &&
+    rig.notifications[0].body === '积分：12.5\n连续打卡：5 天', rig.notifications[0]);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: 已打卡写入 lastResult/lastRunDate', st.lastResult === 'signed' && /^\d{4}-\d{2}-\d{2}$/.test(st.lastRunDate), st);
+}
+{
+  // 抽奖日
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({
+    body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, isDraw: true, status: 0 }], signInStatus: 6 }, point: 9 } }
+  }));
+  await checkin(rig.ctx);
+  check('checkin: 抽奖日不发签到', rig.calls.length === 1, rig.calls.length);
+  check('checkin: 抽奖日通知且不自动抽奖', rig.notifications[0].subtitle === '今日为打卡抽奖日' &&
+    /已跳过，不自动抽奖/.test(rig.notifications[0].body), rig.notifications[0]);
+  check('checkin: 抽奖日 lastResult=draw', rig.storage.getJSON('pdd_qx_state_v1').lastResult === 'draw');
+}
+{
+  // 页面没返回打卡模块
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { result: {} } }));
+  await checkin(rig.ctx);
+  check('checkin: 无打卡模块通知暂不可打卡', rig.notifications[0].subtitle === '今日暂不可打卡' &&
+    /页面未返回打卡模块/.test(rig.notifications[0].body), rig.notifications[0]);
+  check('checkin: 未知状态不发签到', rig.calls.length === 1);
+}
+{
+  // btn 状态兜底：btn>0 → signed
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { result: { signIn: { signBtnStatus: 1 } } } }));
+  await checkin(rig.ctx);
+  check('checkin: btn>0 判为已打卡', rig.notifications[0].subtitle === '今日已打卡', rig.notifications[0]);
+}
+{
+  // 可打卡 → 签到成功 → 复查
+  const rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
+    if (/\/index/.test(url) && idx === 0) {
+      return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }], signInStatus: 6 }, point: 10 } } };
+    }
+    if (/manual_sign/.test(url)) return { body: { result: { toast: '打卡成功' } } };
+    return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 1 }], signInStatus: 7 }, point: 10.5 } } };
+  });
+  await checkin(rig.ctx);
+  check('checkin: 可打卡发起 3 次请求（index/sign/index）', rig.calls.length === 3, rig.calls.map((c) => c.url));
+  const c0 = rig.calls[0];
+  check('checkin: index URL 带 pdduid', c0.url === 'https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index?pdduid=123456', c0.url);
+  check('checkin: index body', c0.opts.body === JSON.stringify({ access_from: 'home', isPostRisk: true }), c0.opts.body);
+  check('checkin: Cookie 拼接 token/uid/uin/Cookie', c0.opts.headers.Cookie.includes('PDDAccessToken=tok-abc') &&
+    c0.opts.headers.Cookie.includes('pdd_user_id=123456') && c0.opts.headers.Cookie.includes('pdd_user_uin=uin-9') &&
+    c0.opts.headers.Cookie.includes('foo=bar'), c0.opts.headers.Cookie);
+  check('checkin: anti-token 头带上', c0.opts.headers['anti-token'] === BASE_STATE.antiToken, c0.opts.headers['anti-token']);
+  check('checkin: UA/Referer 用已捕获值', c0.opts.headers['User-Agent'] === BASE_STATE.ua &&
+    c0.opts.headers.Referer === BASE_STATE.pageUrl, c0.opts.headers);
+  check('checkin: p-mode=1', c0.opts.headers['p-mode'] === '1');
+  check('checkin: 默认请求超时 20000ms', c0.opts.timeout === 20000, c0.opts.timeout);
+  check('checkin: 默认为空策略时不传 policy', !('policy' in c0.opts), c0.opts.policy);
+  const c1 = rig.calls[1];
+  check('checkin: manual_sign 路径与 body', /\/brand-burberry\/bybt_point\/manual_sign\?pdduid=123456$/.test(c1.url) &&
+    c1.opts.body === JSON.stringify({ is_draw: false, isPostRisk: true }), { url: c1.url, body: c1.opts.body });
+  check('checkin: 成功通知含 toast/积分变化/连续天数', rig.notifications.length === 1 &&
+    rig.notifications[0].subtitle === '拼多多打卡成功' &&
+    rig.notifications[0].body === '打卡成功\n积分：10 → 10.5（+0.5）\n连续打卡：7 天', rig.notifications[0]);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: 成功后写入 lastResult=signed', st.lastResult === 'signed' && st.token === 'tok-abc', st);
+}
+{
+  // sign 返回「已打卡」文案
+  const rig = makeCheckinRig(BASE_STATE, {}, async (url) => {
+    if (/\/index/.test(url)) return { body: { result: { signIn: { signBtnStatus: 0 }, point: 3 } } };
+    return { body: { success: false, error_code: 10001, error_msg: '您今天已经打过卡了' } };
+  });
+  await checkin(rig.ctx);
+  check('checkin: 签到返回已打卡文案按今日已打卡处理', rig.notifications[0].subtitle === '今日已打卡' &&
+    /已经打过卡/.test(rig.notifications[0].body), rig.notifications[0]);
+  check('checkin: 已打卡文案不再复查', rig.calls.length === 2, rig.calls.length);
+}
+{
+  // CK 失效码
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { success: false, error_code: 40001, error_msg: 'token expired' } }));
+  await checkin(rig.ctx);
+  check('checkin: 40001 通知 CK 已失效', rig.notifications[0].subtitle === '拼多多 CK 已失效', rig.notifications[0]);
+}
+{
+  // 风控码
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ body: { success: false, error_code: 54002, error_msg: '操作频繁' } }));
+  await checkin(rig.ctx);
+  check('checkin: 54002 通知打卡被风控', rig.notifications[0].subtitle === '打卡被风控' &&
+    rig.notifications[0].body.includes('错误码：54002') && rig.notifications[0].body.includes('操作频繁'), rig.notifications[0]);
+}
+{
+  // 普通失败（带 HTTP 状态兜底）
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({ status: 502, body: 'bad gateway' }));
+  await checkin(rig.ctx);
+  check('checkin: 非 JSON 失败用 HTTP 状态兜底', rig.notifications[0].subtitle === '打卡失败' &&
+    rig.notifications[0].body === 'HTTP 502', rig.notifications[0]);
+}
+{
+  // 网络异常 / 超时
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => { throw new Error('The request timed out.'); });
+  await checkin(rig.ctx);
+  check('checkin: 超时映射为网络请求失败：请求超时', rig.notifications[0].subtitle === '打卡失败' &&
+    rig.notifications[0].body === '网络请求失败：请求超时', rig.notifications[0]);
+}
+{
+  // 策略 + 自定义超时 + 自定义 UA/Referer
+  const st = { token: 'tok', uid: '42', cookies: { PDDAccessToken: 'tok' } };
+  const rig = makeCheckinRig(st, {
+    PDD_POLICY: 'DIRECT',
+    PDD_REQUEST_TIMEOUT: '12',
+    PDD_DEFAULT_UA: 'UA-CUSTOM',
+    PDD_PAGE_URL: 'https://m.example/page'
+  }, async () => ({ body: { result: { signIn: { signBtnStatus: 1 } } } }));
+  await checkin(rig.ctx);
+  const o = rig.calls[0].opts;
+  check('checkin: POLICY 透传到 http 选项', o.policy === 'DIRECT', o.policy);
+  check('checkin: REQUEST_TIMEOUT 秒→毫秒', o.timeout === 12000, o.timeout);
+  check('checkin: 缺 UA/Referer 用环境变量兜底', o.headers['User-Agent'] === 'UA-CUSTOM' &&
+    o.headers.Referer === 'https://m.example/page', o.headers);
+}
+{
+  // REQUEST_TIMEOUT clamp 5-120
+  const rig = makeCheckinRig(BASE_STATE, { PDD_REQUEST_TIMEOUT: '999' }, async () => ({ body: { result: {} } }));
+  await checkin(rig.ctx);
+  check('checkin: 请求超时上限 clamp 120 秒', rig.calls[0].opts.timeout === 120000, rig.calls[0].opts.timeout);
+  const rig2 = makeCheckinRig(BASE_STATE, { PDD_REQUEST_TIMEOUT: '1' }, async () => ({ body: { result: {} } }));
+  await checkin(rig2.ctx);
+  check('checkin: 请求超时下限 clamp 5 秒', rig2.calls[0].opts.timeout === 5000, rig2.calls[0].opts.timeout);
+}
+{
+  // NOTIFY_CHECKIN=false 静默
+  const rig = makeCheckinRig(BASE_STATE, { PDD_NOTIFY_CHECKIN: 'false' }, async () => ({
+    body: { result: { signIn: { signBtnStatus: 1 } } }
+  }));
+  await checkin(rig.ctx);
+  check('checkin: NOTIFY_CHECKIN=false 不通知', rig.notifications.length === 0, rig.notifications);
+  check('checkin: NOTIFY_CHECKIN=false 仍执行查询', rig.calls.length === 1);
+}
+{
+  // 一个 hack 验证：sign 成功但复查 index 失败 → 仍用 before 数据通知成功
+  const rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
+    if (idx === 0) return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }] }, point: 1 } } };
+    if (idx === 1) return { body: { result: {} } };
+    throw new Error('network down');
+  });
+  await checkin(rig.ctx);
+  check('checkin: 复查失败仍通知打卡成功', rig.notifications[0].subtitle === '拼多多打卡成功' &&
+    rig.notifications[0].body === '积分：1', rig.notifications[0]);
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

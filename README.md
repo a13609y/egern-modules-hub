@@ -23,6 +23,7 @@ rules/              规则 / URL 重写 / MITM / http_response 类模块
 ├── youtube/        YouTube 增强（去广告/后台播放/画中画/原生下载，8 个原生开关；每日自动跟随上游 main、按锁定 SHA 生成）
 ├── fanqie-adblock/ 番茄小说去广告（穿山甲 / 广告计费 / 章末视频，跟随上游）
 ├── pingme/         PingMe 签到 + 看视频奖励（拆成两条独立定时任务，可单独开关）
+├── pdd-checkin/    拼多多打卡（自动获取 CK；定时打卡，cron/超时/通知/出口策略等模板参数可调）
 ├── china/          中国规则集（大陆域名 8,400+ / IPv4 6,200+ / IPv6 3,400+ 段，no_resolve: true，每天跟随上游）
 rulesets/           纯规则集（不含模块，直接给 rule_set 引用）
 ├── foreign-domains/ 国外域名规则集（26,000+ 条，每天更新）
@@ -41,7 +42,7 @@ sh scripts/check_all.sh
 
 它依次跑全仓静态校验（YAML / 元数据 / 链接 / 目录树 / 自引用 / 统一 `rewrites` 守卫）、中国规则集专项校验、
 BiliBili Redirect 行为测试、Coolapk 行为测试（拷到临时目录跑，不在工作区生成文件）、
-BiliBili 六组开关解析的离线测试（合成样本，无网络无凭据）、`git diff --check`。
+BiliBili 六组开关解析的离线测试（合成样本，无网络无凭据）、拼多多打卡行为测试（模拟 ctx，无网络）、`git diff --check`。
 CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git diff --check <base> HEAD`：
 检查的是提交范围内的差异，本地那步查的是尚未提交的工作区改动。
 
@@ -63,6 +64,7 @@ CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git d
 | [YouTube 增强](rules/youtube/README.md) | 去 YouTube 广告（播放器 ad_break／计费／推广位）、后台播放与 PiP、最高画质、Shorts／小游戏／竖屏直播／商店入口隐藏、Jump Ahead、实验性原生下载；基于 IBL3ND/module（源自 Maasea Apache-2.0 → gholts）每日自动跟随上游 main、按锁定 SHA 生成，8 个原生 env_schema 开关（取代上游 compat_arguments）；整体再分发许可状态待权利人确认，见该目录 NOTICE | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube.yaml` |
 | [番茄小说去广告](rules/fanqie-adblock/README.md) | 穿山甲 / 广告计费 / 广告素材 / 章末视频，域名表每天跟随上游聚合 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/fanqie-adblock/fanqie-adblock.yaml` |
 | [PingMe 签到 + 看视频奖励](rules/pingme/README.md) | 签到（滚动签到小时 + 当天追赶制）与看视频得奖励拆成两条独立定时任务，各自 cron / 超时 / 开关，支持多账号 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme.yaml` |
+| [拼多多打卡](rules/pdd-checkin/README.md) | 百亿补贴会员打卡：打开打卡页自动捕获 CK（MITM http_request），每天定时自动打卡（schedule）；原生 ctx 脚本，cron / 超时 / 通知开关 / 出口策略 / UA / Referer 等 10 个模板参数（compat_arguments） | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.yaml` |
 | [中国规则集](rules/china/README.md) | 大陆域名 8,421 条（后缀 8,339 / 精确 79 / 正则 3）+ IPv4 6,221 段 + IPv6 3,444 段，顶层 `no_resolve: true`（IP 规则不触发额外 DNS 解析）；纯规则集，命中走 `DIRECT` | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/china/china.yaml` |
 | [国外域名规则集](rulesets/foreign-domains/README.md) | 26,000+ 条国外域名（v2fly geolocation-!cn + Loyalsoldier proxy），已剔除中国域名；纯规则集，给 `rule_set` 引用 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rulesets/foreign-domains/foreign-domains.yaml` |
 
@@ -74,7 +76,7 @@ CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git d
 
 1. 复制上表里的模块地址。
 2. Egern → 工具 → 模块 → `+` → 粘贴地址 → 保存。
-3. 模块需要配置的项会出现在模块的「参数 / 环境变量」里（由 YAML 的 `env_schema` 生成界面）。
+3. 模块需要配置的项会出现在模块的「参数 / 环境变量」里（由 YAML 的 `env_schema` 或兼容的 `compat_arguments_schema` 生成界面）。
 4. 小组件类模块：主屏幕长按 → `+` → Egern → 选尺寸 → 长按组件 → 编辑小组件 → 选择对应组件名。
 
 ## 说明

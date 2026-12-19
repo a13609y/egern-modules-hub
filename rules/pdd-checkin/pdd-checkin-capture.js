@@ -1,0 +1,223 @@
+/*
+@Name：拼多多打卡 · CK 抓取
+@Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
+@date 2026-12-19
+
+由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
+拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
+把 Cookie、accesstoken、anti-token、pdd_user_id / pdd_user_uin、User-Agent、
+打卡页 Referer 合并存到 ctx.storage 的 pdd_qx_state_v1，供 pdd-checkin.js 定时打卡使用。
+只读请求头，不改请求，永远原样放行（返回 undefined）。
+
+逻辑与上游 ZenmoFeiShi/Qx pdddk.js v1.0.0 的 pddCaptureRequest 逐项对应：
+  - api.pinduoduo.com 的 Cookie 单独放 apiCookies（避免与网页 Cookie 互相覆盖）
+  - 有 accesstoken 请求头 → 更新 token；没有且本地尚无 token → 从 Cookie 的 PDDAccessToken 补
+  - pdduid 只取 url 里的非 0 数字；pdd_user_uin 取自网页 Cookie
+  - anti-token 长度 >= 20 才收
+  - 只在非 api 域名的 UA 里收 User-Agent（且像手机）
+  - Referer 只收打卡页相关地址（xbrand_points_landing / tandy_vase）
+  - token 首次获取或更新才发通知
+*/
+const PDD_NAME = "拼多多打卡";
+const PDD_STATE_KEY = "pdd_qx_state_v1";
+
+function pddEnvBool(ctx, key, fallback) {
+  const raw = ctx && ctx.env ? ctx.env[key] : undefined;
+  if (raw === undefined || raw === null) return fallback;
+  const s = String(raw).trim().toLowerCase();
+  if (s === "") return fallback;
+  if (/^(false|0|off|no)$/.test(s)) return false;
+  if (/^(true|1|on|yes)$/.test(s)) return true;
+  return fallback;
+}
+
+function pddNotifyEnabled(ctx) {
+  return pddEnvBool(ctx, "PDD_NOTIFY_CAPTURE", true);
+}
+
+function pddLog(text) {
+  try { console.log("[拼多多打卡] " + text); } catch (e) {}
+}
+
+function pddError(err) {
+  return (err && (err.message || err.error)) || String(err || "未知错误");
+}
+
+function pddNotify(ctx, subtitle, body) {
+  if (!pddNotifyEnabled(ctx)) return;
+  try {
+    ctx.notify({ title: PDD_NAME, subtitle: subtitle || "", body: body || "" });
+  } catch (e) {}
+}
+
+// Egern 的 Headers 有 get()/getAll()/has() 与大小写不敏感属性访问；
+// 同时兼容普通对象写法（测试桩 / 非 Headers 对象）。
+function pddHeader(headers, name) {
+  if (!headers) return "";
+  const target = String(name).toLowerCase();
+  const norm = function (v) {
+    if (v === null || v === undefined) return "";
+    if (Array.isArray(v)) return v.join("; ");
+    return String(v);
+  };
+  try {
+    if (typeof headers.get === "function") {
+      const v = headers.get(target);
+      if (v !== null && v !== undefined) return norm(v);
+      return "";
+    }
+  } catch (e) {}
+  try {
+    if (typeof headers.forEach === "function") {
+      let found = "";
+      headers.forEach(function (v, k) {
+        if (!found && String(k).toLowerCase() === target) found = norm(v);
+      });
+      if (found) return found;
+    }
+  } catch (e) {}
+  try {
+    const keys = Object.keys(headers);
+    for (let i = 0; i < keys.length; i++) {
+      if (String(keys[i]).toLowerCase() === target) {
+        const v = headers[keys[i]];
+        if (typeof v !== "function") return norm(v);
+      }
+    }
+  } catch (e) {}
+  return "";
+}
+
+function pddParseCookie(str) {
+  const map = {};
+  String(str || "").split(";").forEach(function (part) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) map[key] = val;
+  });
+  return map;
+}
+
+function pddMergeCookies(dst, src) {
+  let changed = false;
+  Object.keys(src || {}).forEach(function (key) {
+    const val = String(src[key] === undefined ? "" : src[key]);
+    if (!val) return;
+    if (String(dst[key] === undefined ? "" : dst[key]) !== val) {
+      dst[key] = val;
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+function pddLoad(ctx) {
+  try {
+    const obj = ctx.storage.getJSON(PDD_STATE_KEY);
+    return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+  } catch (e) {
+    try {
+      const raw = ctx.storage.get(PDD_STATE_KEY);
+      const obj = JSON.parse(raw || "{}");
+      return obj && typeof obj === "object" && !Array.isArray(obj) ? obj : {};
+    } catch (e2) {
+      return {};
+    }
+  }
+}
+
+function pddSave(ctx, state) {
+  try {
+    ctx.storage.setJSON(PDD_STATE_KEY, state);
+  } catch (e) {
+    try { ctx.storage.set(PDD_STATE_KEY, JSON.stringify(state)); } catch (e2) {}
+  }
+}
+
+function pddCaptureRequest(ctx, req) {
+  const url = String((req && req.url) || "");
+  const headers = (req && req.headers) || {};
+  const st = pddLoad(ctx);
+  const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
+  const bucketName = isApiHost ? "apiCookies" : "cookies";
+  if (!st[bucketName] || typeof st[bucketName] !== "object") st[bucketName] = {};
+
+  let dirty = false;
+  const oldToken = st.token || "";
+
+  const cookieMap = pddParseCookie(pddHeader(headers, "cookie"));
+  if (Object.keys(cookieMap).length && pddMergeCookies(st[bucketName], cookieMap)) dirty = true;
+
+  const hdrToken = pddHeader(headers, "accesstoken").trim();
+  const web = st.cookies || {};
+
+  if (hdrToken) {
+    if (hdrToken !== oldToken) {
+      st.token = hdrToken;
+      st.cookies = st.cookies || {};
+      st.cookies.PDDAccessToken = hdrToken;
+      dirty = true;
+    }
+  } else if (!oldToken && web.PDDAccessToken) {
+    st.token = web.PDDAccessToken;
+    dirty = true;
+  }
+
+  const uidMatch = url.match(/[?&]pdduid=(\d+)/);
+  const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") ||
+    (web.pdd_user_id && web.pdd_user_id !== "0" ? web.pdd_user_id : "");
+  if (uidCandidate && uidCandidate !== "0" && uidCandidate !== st.uid) {
+    st.uid = uidCandidate;
+    dirty = true;
+  }
+  if (web.pdd_user_uin && web.pdd_user_uin !== st.uin) {
+    st.uin = web.pdd_user_uin;
+    dirty = true;
+  }
+
+  const anti = pddHeader(headers, "anti-token").trim();
+  if (anti && anti.length >= 20 && anti !== st.antiToken) {
+    st.antiToken = anti;
+    dirty = true;
+  }
+
+  const ua = pddHeader(headers, "user-agent").trim();
+  if (ua && !isApiHost && /iPhone|iPad|Android/i.test(ua) && ua !== st.ua) {
+    st.ua = ua;
+    dirty = true;
+  }
+
+  const referer = pddHeader(headers, "referer").trim();
+  if (referer && /xbrand_points_landing|tandy_vase/i.test(referer) && referer !== st.pageUrl) {
+    st.pageUrl = referer;
+    dirty = true;
+  }
+
+  const tokenChanged = !!(st.token && st.token !== oldToken);
+  if (dirty) {
+    st.updatedAt = Date.now();
+    pddSave(ctx, st);
+    if (tokenChanged) {
+      pddLog("CK 已" + (oldToken ? "更新" : "获取") + "，Cookie 项数=" +
+        Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无"));
+      if (!oldToken) {
+        pddNotify(ctx, "CK 获取成功", "登录凭证已自动保存，每日自动打卡");
+      } else {
+        pddNotify(ctx, "CK 已更新", "已捕获新的登录凭证");
+      }
+    }
+  }
+}
+
+export default async function (ctx) {
+  try {
+    if (!ctx || !ctx.request || !ctx.storage) return;
+    pddCaptureRequest(ctx, ctx.request);
+  } catch (e) {
+    pddLog("hook 异常：" + pddError(e));
+  }
+  // 不返回任何改写对象 → Egern 原样放行请求
+  return;
+}
