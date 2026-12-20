@@ -1,0 +1,23 @@
+name: '🧪 YT Player 探针（临时诊断）'
+description: '只读诊断：看 /youtubei/v1/player 响应里是否带广告字段（adPlacements / adSlots /
+  paidPromotion）以及 /player/ad_break 响应长什么样，用来定位横屏/普通视频的贴片广告。
+  只在发现广告迹象时通知，不改响应。用完请删除。
+
+  用法：1) 先在 Egern 里关闭「📺 YouTube: ✨ 增强」；2) 导入本模块；
+  3) 打开 YouTube 点开一个带贴片广告的视频，看到广告后停；4) 把通知截图发回来。'
+author: a13609y
+homepage: https://github.com/a13609y/egern-modules-hub/tree/main/diag/youtube-player-probe
+icon: stethoscope
+scriptings:
+- http_response:
+    name: yt.player.probe
+    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player(?:\/ad_break)?(?:\?.*)?$
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=1
+    max_size: 20971520
+    body_required: true
+    binary_body: true
+    timeout: 30
+mitm:
+  hostnames:
+    includes:
+    - youtubei.googleapis.com

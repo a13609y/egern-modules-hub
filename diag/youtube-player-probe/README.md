@@ -1,0 +1,31 @@
+# YT Player 探针（临时诊断）
+
+只读诊断模块，用来确认**普通视频（横屏）播放前的贴片广告**现在挂在哪个字段/哪个接口上。
+不改任何响应内容，只在发现广告迹象时发通知。
+
+## 用法
+
+1. Egern 里**关闭**「📺 YouTube: ✨ 增强」模块。
+2. 导入本模块：
+   `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.yaml`
+3. 打开 YouTube，点开一个**前面有广告**的视频，等广告开始播。
+4. 看通知「YT Player 探针」，截图发回。
+5. 删掉本模块，重新打开 YouTube 增强模块。
+
+## 通知怎么看
+
+```
+player 1234567B
+AD字段(7=adPlacements 68=adSlots 61=paidPromotion): 7=3200 68=120
+STR: 3.7.1="Sponsored"
+tf: 1(120) 2(8) 3(0) 7(3200) ...
+```
+
+- `AD字段`：顶层 protobuf 字段中，7（`adPlacements`）/68（`adSlots`）/61（`paidPromotion`）非空时列出；
+- `STR`：响应里含「赞助 / 广告 / Sponsored」文案的字段路径；
+- `tf`：顶层字段号 + 字节数（前 60 个），用于判断结构；
+- `ad_break 响应`：`/player/ad_break` 接口真实返回的字节数与字段。
+
+## 隐私
+
+响应体只在脚本内存里解析，取字段号和条目数量，不上传不落盘。
