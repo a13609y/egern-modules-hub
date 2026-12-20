@@ -222,8 +222,8 @@ const BASE_STATE = {
   }));
   await checkin(rig.ctx);
   check('checkin: 已打卡只查一次 index', rig.calls.length === 1, rig.calls.length);
-  check('checkin: 已打卡通知', rig.notifications[0].subtitle === '今日已打卡' &&
-    rig.notifications[0].body === '积分：12.5\n连续打卡：5 天', rig.notifications[0]);
+  check('checkin: 已打卡通知（本周已签不是连续打卡）', rig.notifications[0].subtitle === '今日已打卡' &&
+    rig.notifications[0].body === '积分：12.5\n本周已签：5 天', rig.notifications[0]);
   const st = rig.storage.getJSON('pdd_qx_state_v1');
   check('checkin: 已打卡写入 lastResult/lastRunDate', st.lastResult === 'signed' && /^\d{4}-\d{2}-\d{2}$/.test(st.lastRunDate), st);
 }
@@ -279,9 +279,9 @@ const BASE_STATE = {
   const c1 = rig.calls[1];
   check('checkin: manual_sign 路径与 body', /\/brand-burberry\/bybt_point\/manual_sign\?pdduid=123456$/.test(c1.url) &&
     c1.opts.body === JSON.stringify({ is_draw: false, isPostRisk: true }), { url: c1.url, body: c1.opts.body });
-  check('checkin: 成功通知含 toast/积分变化/连续天数', rig.notifications.length === 1 &&
+  check('checkin: 成功通知含 toast/积分变化/本周已签天数', rig.notifications.length === 1 &&
     rig.notifications[0].subtitle === '拼多多打卡成功' &&
-    rig.notifications[0].body === '打卡成功\n积分：10 → 10.5（+0.5）\n连续打卡：7 天', rig.notifications[0]);
+    rig.notifications[0].body === '打卡成功\n积分：10 → 10.5（+0.5）\n本周已签：7 天', rig.notifications[0]);
   const st = rig.storage.getJSON('pdd_qx_state_v1');
   check('checkin: 成功后写入 lastResult=signed', st.lastResult === 'signed' && st.token === 'tok-abc', st);
 }
@@ -295,6 +295,8 @@ const BASE_STATE = {
   check('checkin: 签到返回已打卡文案按今日已打卡处理', rig.notifications[0].subtitle === '今日已打卡' &&
     /已经打过卡/.test(rig.notifications[0].body), rig.notifications[0]);
   check('checkin: 已打卡文案不再复查', rig.calls.length === 2, rig.calls.length);
+  check('checkin: 已打卡文案也写 lastResult=signed', rig.storage.getJSON('pdd_qx_state_v1').lastResult === 'signed',
+    rig.storage.getJSON('pdd_qx_state_v1'));
 }
 {
   // CK 失效码
@@ -358,15 +360,29 @@ const BASE_STATE = {
   check('checkin: NOTIFY_CHECKIN=false 仍执行查询', rig.calls.length === 1);
 }
 {
-  // 一个 hack 验证：sign 成功但复查 index 失败 → 仍用 before 数据通知成功
+  // 复审3：sign 成功但复查失败 → 不再报成功，写 unconfirmed 留给下一轮
   const rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
     if (idx === 0) return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }] }, point: 1 } } };
-    if (idx === 1) return { body: { result: {} } };
+    if (idx === 1) return { body: { result: { toast: '打卡成功' } } };
     throw new Error('network down');
   });
   await checkin(rig.ctx);
-  check('checkin: 复查失败仍通知打卡成功（附复查未完成说明）', rig.notifications[0].subtitle === '拼多多打卡成功' &&
-    rig.notifications[0].body === '积分：1\n（复查未完成，以签到接口返回成功为准）', rig.notifications[0]);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: 复查失败报结果待确认', rig.notifications[0].subtitle === '打卡结果待确认' &&
+    rig.notifications[0].body === '打卡成功\n签到接口返回成功，但复查未完成（网络失败或剩余时间不足），结果待确认\n积分：1', rig.notifications[0]);
+  check('checkin: 复查失败写 unconfirmed 不写 signed', st.lastResult === 'unconfirmed', st.lastResult);
+}
+{
+  // 复审3：unconfirmed 状态下一次触发仍会复查，不能被静默跳过
+  const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+  const rig = makeCheckinRig({ ...BASE_STATE, lastRunDate: today, lastResult: 'unconfirmed' }, {}, async () => ({
+    body: { result: { signIn: { sevenBtnStatus: 1, signBtnStatus: 1 }, point: 2 } }
+  }));
+  await checkin(rig.ctx);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin: unconfirmed 状态不被静默跳过', rig.calls.length === 1 &&
+    rig.notifications[0].subtitle === '今日已打卡' && st.lastResult === 'signed',
+    { calls: rig.calls.length, n: rig.notifications, st });
 }
 
 {

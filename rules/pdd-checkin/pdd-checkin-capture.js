@@ -2,6 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
+@version 1.0.1
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，

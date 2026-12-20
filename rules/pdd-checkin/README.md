@@ -67,7 +67,7 @@ modules:
   1. 无 CK / CK 不完整 → 通知提醒去打开打卡页。
   2. `POST /brand-burberry/bybt_point/index` 查状态（`access_from=home`、`isPostRisk=true`）。
   3. 已打卡 / 今天是打卡抽奖日 / 暂不可打卡 → 只通知，不再发签到请求；抽奖日**不自动抽奖**。
-  4. 可打卡 → `POST /brand-burberry/bybt_point/manual_sign`（`is_draw=false`），成功后等 1 秒复查 `index`，通知里带 toast、积分变化、连续打卡天数。复查状态不是 `signed`（例如仍显示可打卡）时不报成功、写 `lastResult=unconfirmed` 并通知「打卡结果待确认」；复查请求没完成时按签到接口返回成功处理并附说明。
+  4. 可打卡 → `POST /brand-burberry/bybt_point/manual_sign`（`is_draw=false`），成功后等 1 秒复查 `index`，通知里带 toast、积分变化、本周已签天数（`signInStatus` 实测是本周已签、周一重置，不是跨周连续打卡）。复查状态不是 `signed`（例如仍显示可打卡）或复查请求没完成（网络失败 / 剩余时间不足）时不报成功、写 `lastResult=unconfirmed` 并通知「打卡结果待确认」；下一轮触发会继续复查，不会被当天静默跳过。
   5. 失效码（40001 / 40003 / 43058）→ 通知「CK 已失效」；风控码（54001 / 54002 / 54003 / 43042 / 10018）或文案含「风控/验证/拦截/频繁/异常/anti」→ 通知「打卡被风控」；响应只有非 0 `error_code`、没有 `success:false` 的失败也按失败处理（`error_code:0` 不算失败）。
   6. 当天已成功（`lastRunDate=今天` 且 `lastResult=signed`）时再次触发会静默跳过；`lastRunDate` / `lastResult` 写回前会重新读取状态，不会覆盖运行期间抓包脚本写入的新 CK。
 
@@ -76,5 +76,6 @@ modules:
 - 单账号：状态里只保存一套 CK（同一台设备上多个拼多多账号会互相覆盖）。
 - CK 有效期由拼多多决定，失效后重新进一次打卡页即可自动捕获新的；旧版 QX 的 CK 笔记（`$prefs`）不会迁到 Egern，需要在 Egern 里重新抓一次。
 - 打卡接口和字段随拼多多版本可能变化（上游就是逆向接口 + 启发式判断状态）；遇到「今日暂不可打卡 / 未知状态」先看通知里的字段，必要时对照上游更新。
+- `signInStatus` 显示的是「本周已签天数」，不是跨周连续打卡总数：真机 12/19（六）1 天、12/20（日）2 天、12/21（一）又回到 1 天，与周重置一致。通知文案已按「本周已签」显示；如果要跨周连续天数，需要另抓 `index` 响应找对应字段。
 - 抽奖日只跳过、不抽奖（与上游行为一致）。
 - 需要 MITM 才能读到 HTTPS 请求头；模块本身不写分流规则（不干扰你的策略 / DNS）。

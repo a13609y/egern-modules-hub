@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.2
+@version 1.0.3
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
@@ -32,6 +32,12 @@ v1.0.2（二次复审）：
   - 复查 index 后只有状态为 signed 才算确认成功；复查仍可打卡等状态改报「打卡结果待确认」且不写 signed；
   - 当天已成功（lastRunDate=今天 且 lastResult=signed）时静默跳过，重复触发不再重复发通知；
   - ctx.http.post 显式 credentials: "omit"，不让 Egern cookie 罐叠加/覆盖手动拼的 Cookie 头。
+v1.0.3（真机修正）：
+  - signInStatus 实测是「本周已签天数」（周一重置，12/19 六=1、12/20 日=2、12/21 一=1），
+    不是跨周连续打卡天数；通知里的「连续打卡」改成本周已签。
+  - 复查失败 / 剩余时间不足不再按签到接口「成功」直接写 signed：改通知「打卡结果待确认」、
+    写 lastResult=unconfirmed，下轮触发仍会复查，不会被当天静默跳过。
+  - manual_sign 返回「已打卡」文案时也写 lastRunDate / lastResult=signed，多次 cron 不再重复通知。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -241,6 +247,7 @@ function pddAnalyzeIndex(json) {
   else if (!today && btn === 0) state = "can";
   else if (!today && btn > 0) state = "signed";
   else if (status === 4) state = "notSign";
+  // signInStatus：实测为本周已签天数（周一重置），不是连续天数
   const daysRaw = signIn.signInStatus !== undefined ? signIn.signInStatus : signIn.sign_in_status;
   const days = daysRaw !== undefined && daysRaw !== null && daysRaw !== "" && isFinite(Number(daysRaw)) ? Number(daysRaw) : null;
   const pointRaw = root.point !== undefined ? root.point : root.userPoint;
@@ -259,7 +266,8 @@ function pddAnalyzeIndex(json) {
 function pddSummary(info) {
   const parts = [];
   if (info && info.point !== null && info.point !== undefined) parts.push("积分：" + info.point);
-  if (info && info.days !== null && info.days !== undefined) parts.push("连续打卡：" + info.days + " 天");
+  // signInStatus 是「本周已签到天数」（周重置），不是跨周连续打卡
+  if (info && info.days !== null && info.days !== undefined) parts.push("本周已签：" + info.days + " 天");
   return parts.join("\n");
 }
 
@@ -359,6 +367,7 @@ async function pddCron(ctx) {
     // 上游正则只认「已打卡/已签到/已签/重复」，补上「打过卡」（如「您今天已经打过卡了」）
     if (/已打卡|已签到|已签|打过卡|重复/.test(msg)) {
       notify("今日已打卡", (pddSummary(before) ? pddSummary(before) + "\n" : "") + msg);
+      pddMarkRun(ctx, "signed");
       return;
     }
     notify(pddIsRisk(signRes.json) ? "打卡被风控" : "打卡失败", (code !== null ? "错误码：" + code + "\n" : "") + msg);
@@ -382,7 +391,19 @@ async function pddCron(ctx) {
   }
 
   // 复查拿到的状态不是 signed（例如仍显示可打卡）→ 不能当成功报，也不能写 signed
-  if (recheck && recheck.state !== "signed") {
+  // 复查没拿到结果（网络失败 / 剩余时间不足）：不报成功、不写 signed，留给下一轮复查
+  if (!recheck) {
+    const parts = [];
+    if (toast) parts.push(toast);
+    parts.push("签到接口返回成功，但复查未完成（网络失败或剩余时间不足），结果待确认");
+    if (pddSummary(before)) parts.push(pddSummary(before));
+    notify("打卡结果待确认", parts.join("\n"));
+    pddMarkRun(ctx, "unconfirmed");
+    return;
+  }
+
+  // 复查拿到的状态不是 signed（例如仍显示可打卡）→ 也不能当成功报
+  if (recheck.state !== "signed") {
     const parts = [];
     if (toast) parts.push(toast);
     parts.push("签到接口返回成功，但复查状态为「" + recheck.state + "」，可能没有签上");
@@ -392,7 +413,7 @@ async function pddCron(ctx) {
     return;
   }
 
-  const after = recheck || before;
+  const after = recheck;
   const lines = [];
   if (toast) lines.push(toast);
   if (after.point !== null && before.point !== null && after.point !== before.point) {
@@ -400,8 +421,7 @@ async function pddCron(ctx) {
   } else if (after.point !== null) {
     lines.push("积分：" + after.point);
   }
-  if (after.days !== null && after.days !== undefined) lines.push("连续打卡：" + after.days + " 天");
-  if (!recheck) lines.push("（复查未完成，以签到接口返回成功为准）");
+  if (after.days !== null && after.days !== undefined) lines.push("本周已签：" + after.days + " 天");
   notify("拼多多打卡成功", lines.join("\n") || "打卡完成");
 
   pddMarkRun(ctx, "signed");
