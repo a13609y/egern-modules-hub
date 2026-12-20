@@ -24,10 +24,15 @@ rules:
         match: udp
     policy: REJECT
 scriptings:
+- http_request:
+    name: yt.googlevideo.probe
+    match: ^https?:\/\/[\w-]+\.googlevideo\.com\/
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=4
+    timeout: 10
 - http_response:
     name: yt.player.probe
     match: ^https:\/\/(?:youtubei\.googleapis\.com|www\.youtube\.com|m\.youtube\.com)\/youtubei\/v1\/
-    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=3
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=4
     max_size: 20971520
     body_required: true
     binary_body: true
@@ -38,3 +43,4 @@ mitm:
     - youtubei.googleapis.com
     - www.youtube.com
     - m.youtube.com
+    - '*.googlevideo.com'

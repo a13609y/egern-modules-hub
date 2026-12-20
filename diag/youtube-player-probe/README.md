@@ -23,6 +23,13 @@
 App 不单独请求 `/v1/player`，广告信息从 `/v1/next` 预取里拿 → 探针改为对 `next` 响应做完整解剖
 （顶层字段 + 广告文案路径 + adSlot/promoted/Sponsored 关键字计数），每条 next 都通知。
 
+## v4（2026-12-20）
+
+新增 `http_request` 探针监听 `*.googlevideo.com`（只读 URL 参数，不读响应体）：
+- 每种 `videoplayback`/`initplayback` + 是否带 `oad` 只报一次
+- 通知 `keys=`（参数名表）+ `keep=`（oad/itag/mime/len/range 等关键值）
+用来验证广告流到底带不带 `oad`（决定 OAD 规则怎么改）。注意：v4 会把 googlevideo 加入 MITM。
+
 ## 通知怎么看
 
 ```

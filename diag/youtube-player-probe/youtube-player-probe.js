@@ -6,6 +6,32 @@
  */
 export default async function (ctx) {
   var url = (ctx && ctx.request && ctx.request.url) || "";
+  // v4：请求侧探针 —— 看 googlevideo 媒体请求有没有 &oad（广告分片）以及起播握手写法
+  if (ctx && ctx.request && !ctx.response) {
+    try {
+      var p0 = url.split("?")[0];
+      var q = url.split("?")[1] || "";
+      var keys = q.split("&").map(function (kv) { return kv.split("=")[0]; }).filter(Boolean);
+      var tail = p0.slice(-24);
+      var sig = tail.slice(-12) + "|oad=" + (keys.indexOf("oad") >= 0 ? 1 : 0);
+      var ck = "ytpp_gv_" + sig;
+      if (!ctx.storage.get(ck)) {
+        ctx.storage.set(ck, "1");
+        var keep = {};
+        q.split("&").forEach(function (kv) {
+          var i = kv.indexOf("=");
+          var k = i < 0 ? kv : kv.slice(0, i), v = i < 0 ? "" : kv.slice(i + 1);
+          if (/^(oad|itag|mime|dur|len|type|file|clen|range|begin|end|s|expire|oi|oid|adformat|adtc|source)$/.test(k)) keep[k] = String(v).slice(0, 16);
+        });
+        ctx.notify({
+          title: "YT Player 探针",
+          subtitle: "googlevideo " + tail,
+          body: "keys=" + keys.slice(0, 24).join(",") + "\nkeep=" + JSON.stringify(keep),
+        });
+      }
+    } catch (e) {}
+    return {};
+  }
   var bytes = null;
   try {
     var r = ctx && ctx.response;
