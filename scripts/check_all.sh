@@ -12,6 +12,7 @@
 #   5 BiliBili 开关解析   python3 scripts/tests/test_bilibili_toggles.py（合成样本，无网络无凭据）
 #   6 YouTube 适配层测试  node rules/youtube/test-adapter.mjs（纯模拟 ctx，无网络）
 #      Shorts 广告卡剥离  node rules/youtube/test-shorts-adcard.mjs
+#      next 贴片广告字段  node rules/youtube/test-next-adfield.mjs
 #   7 拼多多打卡行为测试  node <临时目录>/pdd/test.mjs（模拟 ctx，无网络；拷 test.mjs 与两个脚本为 .mjs）
 #   8 空白与冲突残留     git diff --check（工作区 vs HEAD）
 #
@@ -67,6 +68,7 @@ run 'bilibili toggles' python3 scripts/tests/test_bilibili_toggles.py
 step '6/8 YouTube 适配层回归测试（模拟 ctx，无网络）'
 run 'youtube adapter test' node rules/youtube/test-adapter.mjs
 run 'youtube shorts ad-card test' node rules/youtube/test-shorts-adcard.mjs
+run 'youtube next ad-field test' node rules/youtube/test-next-adfield.mjs
 
 step '7/8 拼多多打卡行为测试（临时目录，模拟 ctx，无网络）'
 mkdir -p "$TMP_DIR/pdd"

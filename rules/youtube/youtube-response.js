@@ -1,5 +1,5 @@
 /*! YouTube 增强 · Egern 原生开关桥（由 rules/youtube/sync.py 生成，勿手改）
- *  内容上游：IBL3ND/js @ 0283c6b8e95dd7e1160689b1eb6739f6d918cee2（原始来源 Maasea/sgmodule, Apache-2.0）
+ *  内容上游：IBL3ND/js @ 55f1be11271c87392ddd37ac649df2b006013604（原始来源 Maasea/sgmodule, Apache-2.0）
  *  作用：把 env_schema 的 Toggle 读成 ctx.env → $argument JSON，并提供 Surge→Egern 适配层；
  *  上游代码整体包在适配层闭包内，除 dual-subs 的 DUAL_SUBS_PATCHES 外逐字节原样。
  *  本 run 锁定的 repo/commit/sha256 见 rules/youtube/SOURCE.lock（上游一变即自动变更）。
@@ -159,6 +159,48 @@ export default async function (ctx) {
     return changed ? (out.length ? concatBytes(out) : new Uint8Array(0)) : bytes;
   };
 
+  // 普通视频贴片广告（2026-12-20 探针 diag/youtube-player-probe v5）：
+  // App 不请求 /v1/player，广告信息落在 /v1/next 响应顶层 field 37（~40KB）。
+  // 真机对照：有广告的 next 多出 37(41916)，同秒同批另一个 next 没有 37。只丢顶层 field 37。
+  const __NEXT_AD_FIELD = 37;
+  const __stripNextAdField = function (bytes) {
+    if (!bytes || bytes.length < 8) return bytes;
+    if (bytes[0] === 0x7b || bytes[0] === 0x5b) return bytes;  // JSON 原样放行
+    const out = [];
+    const pos = { i: 0 };
+    const rv = function () {
+      let v = 0, s = 0, c;
+      do { c = bytes[pos.i++]; if (c === undefined) return null; v += (c & 0x7f) * Math.pow(2, s); s += 7; } while (c & 0x80);
+      return v;
+    };
+    let dropped = false;
+    while (pos.i < bytes.length) {
+      const start = pos.i;
+      const tag = rv();
+      if (tag === null) return bytes;
+      const no = Math.floor(tag / 8), wire = tag & 7;
+      if (wire === 0) {
+        if (rv() === null) return bytes;
+        out.push(bytes.subarray(start, pos.i));
+      } else if (wire === 2) {
+        const len = rv();
+        if (len === null || pos.i + len > bytes.length) return bytes;
+        if (no === __NEXT_AD_FIELD) { dropped = true; pos.i += len; continue; }
+        out.push(bytes.subarray(start, pos.i + len));
+        pos.i += len;
+      } else if (wire === 5) {
+        if (pos.i + 4 > bytes.length) return bytes;
+        out.push(bytes.subarray(start, pos.i + 4));
+        pos.i += 4;
+      } else if (wire === 1) {
+        if (pos.i + 8 > bytes.length) return bytes;
+        out.push(bytes.subarray(start, pos.i + 8));
+        pos.i += 8;
+      } else return bytes;
+    }
+    return dropped ? (out.length ? concatBytes(out) : new Uint8Array(0)) : bytes;
+  };
+
   const __isResp = !!ctx.response;
   const __req = { url: "", method: "GET", headers: {}, body: undefined };
   if (ctx.request) {
@@ -174,6 +216,12 @@ export default async function (ctx) {
     try {
       const __feedStripped = __stripFeedAdEntries(__res.body);
       if (__feedStripped !== __res.body) __res.body = __feedStripped;
+    } catch (e) {}
+  }
+  if (__res && __res.body && /\/youtubei\/v1\/next(?:\?|$)/.test(__req.url || "")) {
+    try {
+      const __nextStripped = __stripNextAdField(__res.body);
+      if (__nextStripped !== __res.body) __res.body = __nextStripped;
     } catch (e) {}
   }
   // 上面已经把 body 流读走（Egern：body 只能消费一次）；
