@@ -98,7 +98,18 @@ function reportNext(bytes) {
   });
   if (Object.keys(cnt).length) lines.push("KEY: " + JSON.stringify(cnt));
   lines.push("tf: " + top.join(" "));
-  return lines.join("\n");
+  // v5：大字段（>=200B）展开一层子字段：no(len)[子字段号(长度?)]
+  var sk = [];
+  for (var j = 0; j < fs.length; j++) {
+    var g = fs[j];
+    if (g.wire !== 2 || g.data.length < 200) continue;
+    var sub = fields(g.data).slice(0, 12).map(function (h) {
+      return h.no + (h.wire === 2 ? "(" + h.data.length + ")" : ":" + h.wire);
+    });
+    sk.push(g.no + ">[" + sub.join(",") + "]");
+  }
+  if (sk.length) lines.push("SK: " + sk.join(" "));
+  return lines.join("\n").slice(0, 1400);
 }
 
 function reportAdBreak(bytes) {
