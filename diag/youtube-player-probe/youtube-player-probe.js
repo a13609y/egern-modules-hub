@@ -26,7 +26,8 @@ export default async function (ctx) {
   try {
     var __p = url.split("?")[0];
     text = /\/player\/ad_break$/.test(__p) ? reportAdBreak(bytes)
-      : /\/youtubei\/v1\/player$/.test(__p) ? reportPlayer(bytes) : "";
+      : /\/youtubei\/v1\/player$/.test(__p) ? reportPlayer(bytes)
+      : /\/youtubei\/v1\/next$/.test(__p) ? reportNext(bytes) : "";
   } catch (e) {
     text = "解析失败: " + (e && e.message ? e.message : e);
   }
@@ -47,6 +48,31 @@ export default async function (ctx) {
     } catch (e) {}
   }
   return { body: bytes };
+}
+
+function reportNext(bytes) {
+  if (bytes[0] === 0x7b) {
+    return "next JSON 长度 " + bytes.length + "（网页版）";
+  }
+  var fs = fields(bytes);
+  var top = [];
+  for (var i = 0; i < fs.length && i < 50; i++) {
+    var f = fs[i];
+    top.push(f.no + (f.wire === 2 ? "(" + f.data.length + ")" : ":" + f.wire));
+  }
+  var strs = adTextPaths(bytes, "", 0);
+  var lines = ["next " + bytes.length + "B 顶层字段数=" + fs.length];
+  if (strs.length) lines.push("STR: " + strs.slice(0, 6).join(" | "));
+  // 专项探测：常见广告结构关键字（adSlot / adLayout / promoted / sponsored）出现次数
+  var t = asText(bytes);
+  var cnt = {};
+  ["adSlot", "AdSlot", "adLayout", "AdLayout", "promoted", "sponsored", "Sponsored"].forEach(function (k) {
+    var n = t.split(k).length - 1;
+    if (n > 0) cnt[k] = n;
+  });
+  if (Object.keys(cnt).length) lines.push("KEY: " + JSON.stringify(cnt));
+  lines.push("tf: " + top.join(" "));
+  return lines.join("\n");
 }
 
 function reportAdBreak(bytes) {

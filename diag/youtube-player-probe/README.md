@@ -18,6 +18,11 @@
 - 非 player 路由每个发一条「心跳」通知（只第一次），确认拦截链路在工作
 - 匹配范围放宽到 `youtubei.googleapis.com` / `www.youtube.com` / `m.youtube.com` 的 `/youtubei/v1/*`
 
+## v3（2026-12-20）
+
+App 不单独请求 `/v1/player`，广告信息从 `/v1/next` 预取里拿 → 探针改为对 `next` 响应做完整解剖
+（顶层字段 + 广告文案路径 + adSlot/promoted/Sponsored 关键字计数），每条 next 都通知。
+
 ## 通知怎么看
 
 ```
