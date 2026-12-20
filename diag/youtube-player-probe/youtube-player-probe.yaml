@@ -1,18 +1,33 @@
 name: '🧪 YT Player 探针（临时诊断）'
 description: '只读诊断：看 /youtubei/v1/player 响应里是否带广告字段（adPlacements / adSlots /
-  paidPromotion）以及 /player/ad_break 响应长什么样，用来定位横屏/普通视频的贴片广告。
-  只在发现广告迹象时通知，不改响应。用完请删除。
+  paidPromotion）以及 /player/ad_break 响应长什么样；其他 youtubei 路由每个只发一条心跳，
+  用来确认 MITM 拦截链路是否工作（主模块关掉后 QUIC 禁行规则也没了，所以本模块自带 UDP REJECT）。
 
-  用法：1) 先在 Egern 里关闭「📺 YouTube: ✨ 增强」；2) 导入本模块；
+  用法：1) 先在 Egern 里关闭「📺 YouTube: ✨ 增强」；2) 导入并启用本模块；
   3) 打开 YouTube 点开一个带贴片广告的视频，看到广告后停；4) 把通知截图发回来。'
 author: a13609y
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/diag/youtube-player-probe
 icon: stethoscope
+rules:
+- and:
+    match:
+    - domain:
+        match: youtubei.googleapis.com
+    - protocol:
+        match: udp
+    policy: REJECT
+- and:
+    match:
+    - domain_suffix:
+        match: googlevideo.com
+    - protocol:
+        match: udp
+    policy: REJECT
 scriptings:
 - http_response:
     name: yt.player.probe
-    match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/player(?:\/ad_break)?(?:\?.*)?$
-    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=1
+    match: ^https:\/\/(?:youtubei\.googleapis\.com|www\.youtube\.com|m\.youtube\.com)\/youtubei\/v1\/
+    script_url: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/diag/youtube-player-probe/youtube-player-probe.js?v=2
     max_size: 20971520
     body_required: true
     binary_body: true
@@ -21,3 +36,5 @@ mitm:
   hostnames:
     includes:
     - youtubei.googleapis.com
+    - www.youtube.com
+    - m.youtube.com

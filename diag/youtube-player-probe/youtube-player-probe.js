@@ -24,7 +24,9 @@ export default async function (ctx) {
   if (!bytes || !bytes.length) return {};
   var text = "";
   try {
-    text = /\/player\/ad_break/.test(url) ? reportAdBreak(bytes) : reportPlayer(bytes);
+    var __p = url.split("?")[0];
+    text = /\/player\/ad_break$/.test(__p) ? reportAdBreak(bytes)
+      : /\/youtubei\/v1\/player$/.test(__p) ? reportPlayer(bytes) : "";
   } catch (e) {
     text = "解析失败: " + (e && e.message ? e.message : e);
   }
@@ -32,6 +34,16 @@ export default async function (ctx) {
     var name = url.split("?")[0].split("/youtubei/v1/")[1] || url.slice(0, 60);
     try {
       ctx.notify({ title: "YT Player 探针", subtitle: name + " · " + bytes.length + "B", body: String(text).slice(0, 1200) });
+    } catch (e) {}
+  } else {
+    // 心跳：非 player 路由，每个路由名只报一次，确认拦截链路在工作
+    try {
+      var k = "ytpp_hb_" + (url.split("?")[0].slice(-40));
+      if (!ctx.storage.get(k)) {
+        ctx.storage.set(k, "1");
+        var nm = url.split("?")[0].split("/youtubei/v1/")[1] || url.slice(0, 40);
+        ctx.notify({ title: "YT Player 探针", subtitle: "心跳 " + nm, body: "拦截链路正常 · " + bytes.length + "B" });
+      }
     } catch (e) {}
   }
   return { body: bytes };

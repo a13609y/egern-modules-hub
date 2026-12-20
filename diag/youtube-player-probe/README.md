@@ -12,6 +12,12 @@
 4. 看通知「YT Player 探针」，截图发回。
 5. 删掉本模块，重新打开 YouTube 增强模块。
 
+## v2（2026-12-20）
+
+- 模块自带 UDP/QUIC 禁行规则（主模块关掉后原规则也没了，App 会改走 HTTP/3 绕过 MITM）
+- 非 player 路由每个发一条「心跳」通知（只第一次），确认拦截链路在工作
+- 匹配范围放宽到 `youtubei.googleapis.com` / `www.youtube.com` / `m.youtube.com` 的 `/youtubei/v1/*`
+
 ## 通知怎么看
 
 ```
