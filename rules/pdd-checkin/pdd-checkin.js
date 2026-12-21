@@ -2,12 +2,16 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.0
+@version 1.1.1
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 v1.1.0：同步上游 pdddk.js v1.2.0，新增「消费券点亮」（点亮任务：查状态 → 开始浏览任务 → 等待 → 完成任务 → 复查进度）。
   从上游移植：ETag 请求头、access_from 记录、消费券页 encrypt_access_from 抓取与自动刷新、设备限制重试、
   状态码表、任务时长等待上限（LIGHT_MAX_WAIT）等；并接入本仓库的任务预算 deadline 与模板开关（LIGHT_DISABLED / NOTIFY_LIGHT）。
+v1.1.1（复审修正）：
+  - start_task 前按「请求超时 + 12 秒」守卫剩余预算，预算不足就不开始；若开始后预算仍不足，改为立即尝试 end_task 收尾，不再把任务晾在半路；
+  - 点亮不可点亮状态（21 点亮中 / 25 点亮失败 / 28、29 需解锁 / 30 版本不支持 / 其它非可点亮状态）在 NOTIFY_LIGHT 开启时会通知；
+  - CK 失效通知在 NOTIFY_CHECKIN 或 NOTIFY_LIGHT（且点亮启用）任一开启时都会发，避免双开关组合整轮静默。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
 调拼多多百亿补贴会员页打卡接口：
   POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
@@ -187,6 +191,12 @@ function pddReadConfig(ctx) {
   };
 }
 
+// CK 失效属于打卡/点亮共用错误：任一通知开关开着就提示，避免 NOTIFY_CHECKIN=false + NOTIFY_LIGHT=true 时整轮静默
+function pddNotifyAuth(ctx, cfg, body) {
+  if (!cfg.notify && !(cfg.notifyLight && !cfg.lightDisabled)) return;
+  try { ctx.notify({ title: PDD_NAME, subtitle: "拼多多 CK 已失效", body: body || "" }); } catch (e) {}
+}
+
 async function pddPost(ctx, cfg, st, path, payload, deadline) {
   const remain = deadline - Date.now();
   if (remain < 1500) throw new Error("运行时间不足");
@@ -358,7 +368,7 @@ async function pddSignCron(ctx, cfg, deadline) {
 
   if (pddIsAuthFail(indexRes.json)) {
     pddAuthFailed = true;
-    notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    pddNotifyAuth(ctx, cfg, "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
   if (pddIsFailure(indexRes.json)) {
@@ -399,7 +409,7 @@ async function pddSignCron(ctx, cfg, deadline) {
 
   if (pddIsAuthFail(signRes.json)) {
     pddAuthFailed = true;
-    notify("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    pddNotifyAuth(ctx, cfg, "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
   if (pddIsFailure(signRes.json)) {
@@ -690,7 +700,7 @@ async function pddLightUpCron(ctx, cfg, deadline) {
     idx.cur + "/" + idx.target + "，encrypt=" + (enc ? "有" : "无") + "，来源=" + encSource);
   if (idx.auth) {
     pddAuthFailed = true;
-    notifyL("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    pddNotifyAuth(ctx, cfg, "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
   if (!idx.ok) {
@@ -725,7 +735,15 @@ async function pddLightUpCron(ctx, cfg, deadline) {
     if ([24, 26, 27, 40, 41].indexOf(idx.status) >= 0 && idx.target > 0 && idx.cur >= idx.target) {
       pddLog("点亮：已集满 " + idx.cur + "/" + idx.target + "（" + (PDD_LIGHT_STATUS_TEXT[idx.status] || "未知") + "）");
     } else {
-      pddLog("点亮：当前不可点亮（" + idx.status + " " + (PDD_LIGHT_STATUS_TEXT[idx.status] || "未知") + "），跳过");
+      const stText = PDD_LIGHT_STATUS_TEXT[idx.status] || "未知";
+      pddLog("点亮：当前不可点亮（" + idx.status + " " + stText + "），跳过");
+      if (idx.status === 21) {
+        notifyL("消费券点亮进行中", "当前状态：点亮中（21），任务可能正在进行，本轮跳过");
+      } else if (idx.status === 25) {
+        notifyL("消费券点亮失败", "当前状态：点亮失败（25）");
+      } else {
+        notifyL("消费券点亮未完成", "当前状态：" + idx.status + "（" + stText + "），本轮跳过");
+      }
     }
     return;
   }
@@ -733,8 +751,10 @@ async function pddLightUpCron(ctx, cfg, deadline) {
     pddLog("点亮：已集满 " + idx.cur + "/" + idx.target);
     return;
   }
-  if (deadline - Date.now() < 12000) {
-    pddLog("点亮：剩余时间不足，未开始浏览任务");
+  // 开始任务前要留够：这次 start_task 请求最坏耗时 + 12 秒（等待与 end/复查）
+  const startGuardMs = Math.min(120000, cfg.requestTimeoutMs + 12000);
+  if (deadline - Date.now() < startGuardMs) {
+    pddLog("点亮：剩余时间不足（<" + startGuardMs + "ms），未开始浏览任务");
     notifyL("消费券点亮未完成", "剩余时间不足，未开始浏览任务");
     return;
   }
@@ -750,7 +770,7 @@ async function pddLightUpCron(ctx, cfg, deadline) {
     " duration=" + start.duration + " toast=" + start.toast + " msg=" + start.msg);
   if (start.auth) {
     pddAuthFailed = true;
-    notifyL("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+    pddNotifyAuth(ctx, cfg, "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
     return;
   }
   if (start.status !== 0 || !start.taskId) {
@@ -766,11 +786,9 @@ async function pddLightUpCron(ctx, cfg, deadline) {
   }
   const budgetSecs = Math.floor((deadline - Date.now() - 8000) / 1000);
   if (budgetSecs < 1) {
-    pddLog("点亮：剩余时间不足，未等待浏览任务");
-    notifyL("消费券点亮未完成", "剩余时间不足，未等待浏览任务");
-    return;
-  }
-  if (secs > budgetSecs) {
+    pddLog("点亮：剩余时间不足，立即尝试完成任务");
+    secs = 0;
+  } else if (secs > budgetSecs) {
     pddLog("点亮：任务时长 " + secs + " 秒超过剩余预算，按 " + budgetSecs + " 秒等待");
     secs = budgetSecs;
   }
@@ -798,7 +816,7 @@ async function pddLightUpCron(ctx, cfg, deadline) {
       " allSuccess=" + end.allSuccess + " toast=" + end.toast + " msg=" + end.msg);
     if (end.auth) {
       pddAuthFailed = true;
-      notifyL("拼多多 CK 已失效", "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
+      pddNotifyAuth(ctx, cfg, "请打开拼多多 App 或百亿补贴会员打卡页一次，自动捕获新的 CK");
       return;
     }
     if (end.status === 0) break;

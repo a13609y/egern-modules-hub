@@ -655,5 +655,49 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
     rig.notifications[0].subtitle === '今日已打卡', rig.notifications);
 }
 
+{
+  // 复审4：状态 25 点亮失败 / 21 点亮中不再静默
+  const rig = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(25, 0, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  const n25 = rig.notifications.find((x) => x.subtitle === '消费券点亮失败');
+  check('light v1.1.1: 状态 25 通知点亮失败', !!n25 && n25.body === '当前状态：点亮失败（25）', rig.notifications);
+  const rig2 = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(21, 0, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig2.ctx);
+  const n21 = rig2.notifications.find((x) => x.subtitle === '消费券点亮进行中');
+  check('light v1.1.1: 状态 21 通知点亮进行中', !!n21 && /点亮中（21）/.test(n21.body), rig2.notifications);
+}
+{
+  // 复审4：NOTIFY_CHECKIN=false + NOTIFY_LIGHT=true 时 CK 失效仍要通知
+  const rig = makeCheckinRig(BASE_STATE, { PDD_LIGHT_DISABLED: 'false', PDD_NOTIFY_CHECKIN: 'false', PDD_NOTIFY_LIGHT: 'true' }, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: { success: false, error_code: 40001, error_msg: 'token expired' } };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light v1.1.1: 仅 NOTIFY_LIGHT 开也通知 CK 失效', rig.notifications.length === 1 &&
+    rig.notifications[0].subtitle === '拼多多 CK 已失效', rig.notifications);
+}
+{
+  // 复审4：预算不足时不在 start_task 留下半截任务
+  const rig = makeCheckinRig(BASE_STATE, { PDD_LIGHT_DISABLED: 'false', PDD_RUN_TIMEOUT: '20' }, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(20, 0, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  const urls = rig.calls.map((c) => c.url);
+  check('light v1.1.1: 预算不够不开始浏览任务', urls.length === 2 &&
+    !urls.some((u) => /start_task|end_task/.test(u)), urls);
+  const nSkip = rig.notifications.find((x) => x.subtitle === '消费券点亮未完成');
+  check('light v1.1.1: 预算不够通知未开始浏览任务', !!nSkip && /剩余时间不足，未开始浏览任务/.test(nSkip.body), rig.notifications);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
