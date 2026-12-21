@@ -2,7 +2,7 @@ name: 拼多多打卡（自动获取 CK）
 description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分 + 百亿补贴消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）。Egern 原生 ctx 脚本（http_request + schedule），cron / 超时 / 通知 / 点亮开关 / 出口策略 / UA 等 13 个模板参数可调。
 author: TG@ZenMoFiShi（Egern 原生化：a13609y）
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pdd-checkin
-icon: bag.fill
+icon: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/icon.png
 
 # 模板参数：在模块引用里用 compat_arguments 覆盖，或用模块设置页（compat_arguments_schema 生成 UI）修改。
 # 字符串参数值里请不要带英文双引号、反斜杠或换行（Egern 占位替换是纯文本替换，会破坏 YAML 引号）。
