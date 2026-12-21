@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.1
+@version 1.0.2
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -19,6 +19,11 @@
   - Referer 只收打卡页相关地址（xbrand_points_landing / tandy_vase）
   - token 首次获取 / 更新 / 从「只有 token」补全到 token+uid 时才发通知
     （只抓到 token 还没抓到 pdd_user_id 时不报「获取成功」，避免实际打卡会报 CK 不完整）
+@version 1.0.2：同步上游 pdddk.js v1.2.0 的抓包字段：
+  - ETag（请求头或 Cookie）
+  - access_from（url 参数）
+  - 消费券点亮入口：bsPageUrl（brand_activity_subsidy.html + home_rec_goods）、
+    lightEncrypt / lightAccessFrom（xbrand_special_sale 页面的 encrypt_access_from / access_from）、lightPageSeenAt
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -102,6 +107,25 @@ function pddParseCookie(str) {
   return map;
 }
 
+function pddParseQuery(url) {
+  const out = {};
+  const s = String(url || "");
+  const q = s.indexOf("?");
+  if (q < 0) return out;
+  let str = s.slice(q + 1);
+  const h = str.indexOf("#");
+  if (h >= 0) str = str.slice(0, h);
+  str.split("&").forEach(function (pair) {
+    const idx = pair.indexOf("=");
+    if (idx <= 0) return;
+    const key = pair.slice(0, idx);
+    let val = pair.slice(idx + 1);
+    try { val = decodeURIComponent(val.replace(/\+/g, "%20")); } catch (e) {}
+    out[key] = val;
+  });
+  return out;
+}
+
 function pddMergeCookies(dst, src) {
   let changed = false;
   Object.keys(src || {}).forEach(function (key) {
@@ -153,6 +177,14 @@ function pddCaptureRequest(ctx, req) {
   const cookieMap = pddParseCookie(pddHeader(headers, "cookie"));
   if (Object.keys(cookieMap).length && pddMergeCookies(st[bucketName], cookieMap)) dirty = true;
 
+  const ckEtag = cookieMap.ETag || cookieMap.etag || "";
+  const hdrEtag = pddHeader(headers, "etag").trim();
+  const etag = hdrEtag || ckEtag;
+  if (etag && etag !== st.etag) {
+    st.etag = etag;
+    dirty = true;
+  }
+
   const hdrToken = pddHeader(headers, "accesstoken").trim();
   const web = st.cookies || {};
 
@@ -196,6 +228,37 @@ function pddCaptureRequest(ctx, req) {
   if (referer && /xbrand_points_landing|tandy_vase/i.test(referer) && referer !== st.pageUrl) {
     st.pageUrl = referer;
     dirty = true;
+  }
+
+  const urlQuery = pddParseQuery(url);
+  const refQuery = pddParseQuery(referer);
+  if (urlQuery.access_from && urlQuery.access_from !== st.accessFrom) {
+    st.accessFrom = urlQuery.access_from;
+    dirty = true;
+  }
+  if (!isApiHost && /m\.pinduoduo\.net/i.test(url) && /brand_activity_subsidy\.html/i.test(url) &&
+      /[?&]home_rec_goods=/i.test(url) && url !== st.bsPageUrl) {
+    st.bsPageUrl = url;
+    dirty = true;
+  }
+  const lightByUrl = /(?:[?&]__rp_name=xbrand_special_sale(?:&|$)|xbrand_special_sale\.html)/i.test(url);
+  const lightByRef = /(?:[?&]__rp_name=xbrand_special_sale(?:&|$)|xbrand_special_sale\.html)/i.test(referer);
+  if (lightByUrl || lightByRef) {
+    const encrypt = (lightByUrl && urlQuery.encrypt_access_from) || (lightByRef && refQuery.encrypt_access_from) || "";
+    if (encrypt && encrypt !== st.lightEncrypt) {
+      st.lightEncrypt = encrypt;
+      dirty = true;
+    }
+    const accessFrom = (lightByUrl && urlQuery.access_from) || (lightByRef && refQuery.access_from) || "";
+    if (accessFrom && accessFrom !== st.lightAccessFrom) {
+      st.lightAccessFrom = accessFrom;
+      dirty = true;
+    }
+    const now = Date.now();
+    if (!st.lightPageSeenAt || now - st.lightPageSeenAt > 86400000) {
+      st.lightPageSeenAt = now;
+      dirty = true;
+    }
   }
 
   const tokenChanged = !!(st.token && st.token !== oldToken);

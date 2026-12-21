@@ -1,5 +1,5 @@
 name: 拼多多打卡（自动获取 CK）
-description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分。Egern 原生 ctx 脚本（http_request + schedule），cron / 超时 / 通知 / 出口策略 / UA 等模板参数可调。
+description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分 + 百亿补贴消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）。Egern 原生 ctx 脚本（http_request + schedule），cron / 超时 / 通知 / 点亮开关 / 出口策略 / UA 等 13 个模板参数可调。
 author: TG@ZenMoFiShi（Egern 原生化：a13609y）
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pdd-checkin
 icon: bag.fill
@@ -10,8 +10,11 @@ compat_arguments:
   CAPTURE_DISABLED: false
   NOTIFY_CAPTURE: true
   CHECKIN_DISABLED: false
+  LIGHT_DISABLED: false
+  NOTIFY_LIGHT: true
+  LIGHT_MAX_WAIT: 55
   CRON: "0 8 * * *"
-  RUN_TIMEOUT: 120
+  RUN_TIMEOUT: 180
   REQUEST_TIMEOUT: 20
   NOTIFY_CHECKIN: true
   POLICY: ""
@@ -37,11 +40,32 @@ compat_arguments_schema:
 
   CHECKIN_DISABLED:
     name: "关闭自动打卡"
-    description: "开启后停用定时打卡任务，只保留 CK 捕获。"
+    description: "开启后停用定时任务（打卡和点亮一起停用），只保留 CK 捕获。"
     options:
       - true
       - false
     default_value: false
+
+  LIGHT_DISABLED:
+    name: "关闭消费券点亮"
+    description: "开启后打卡后不再执行百亿补贴消费券「点亮」浏览任务。"
+    options:
+      - true
+      - false
+    default_value: false
+
+  NOTIFY_LIGHT:
+    name: "点亮结果通知"
+    description: "点亮成功 / 失败 / 需要先打开消费券页等情况下是否通知。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  LIGHT_MAX_WAIT:
+    name: "点亮浏览等待上限（秒）"
+    description: "点亮任务返回的浏览时长上限（默认 55 秒，5-180）。超过上限按上限等；实际还会受任务剩余时间限制。"
+    default_value: 55
 
   CRON:
     name: "打卡 cron"
@@ -50,8 +74,8 @@ compat_arguments_schema:
 
   RUN_TIMEOUT:
     name: "任务超时（秒）"
-    description: "打卡脚本单次运行超时，上限 600。默认 120 秒（最多 3 次请求 + 1 秒复查等待；脚本会按这个时间留 2 秒余量收紧单次请求超时，避免被掐断前没通知）。"
-    default_value: 120
+    description: "定时脚本单次运行超时，上限 600。默认 180 秒（打卡 3 次请求 + 复查，再点亮最多等 55 秒浏览 + 复查；脚本会按这个时间留 2 秒余量收紧请求超时和等待时间）。"
+    default_value: 180
 
   REQUEST_TIMEOUT:
     name: "单次请求超时（秒）"
@@ -91,7 +115,7 @@ scriptings:
   - http_request:
       name: "拼多多 CK 捕获"
       match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.2"
       timeout: 10
       env:
         PDD_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
@@ -100,12 +124,15 @@ scriptings:
   - schedule:
       name: "拼多多自动打卡"
       cron: "{{{CRON}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.0.3"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.1.0"
       timeout: {{{RUN_TIMEOUT}}}
       env:
         PDD_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
         PDD_REQUEST_TIMEOUT: "{{{REQUEST_TIMEOUT}}}"
         PDD_NOTIFY_CHECKIN: "{{{NOTIFY_CHECKIN}}}"
+        PDD_LIGHT_DISABLED: "{{{LIGHT_DISABLED}}}"
+        PDD_NOTIFY_LIGHT: "{{{NOTIFY_LIGHT}}}"
+        PDD_LIGHT_MAX_WAIT: "{{{LIGHT_MAX_WAIT}}}"
         PDD_POLICY: "{{{POLICY}}}"
         PDD_DEFAULT_UA: "{{{DEFAULT_UA}}}"
         PDD_PAGE_URL: "{{{PAGE_URL}}}"

@@ -69,30 +69,40 @@ async function runCapture(state, req, env) {
   return { ret, state: m.storage.getJSON('pdd_qx_state_v1') || {}, notifications: m.notifications };
 }
 
-function makeCheckinRig(state, env, responder) {
+function makeCheckinRig(state, env, responder, getResponder) {
   const calls = [];
   const notifications = [];
   const storage = memStorage(state);
+  // 旧用例默认关掉点亮（不改它们原本对请求次数/通知的断言）；点亮用例显式传 PDD_LIGHT_DISABLED:'false'
+  const mergedEnv = Object.assign({ PDD_LIGHT_DISABLED: 'true' }, env || {});
+  const mkResp = (r) => {
+    const body = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+    return {
+      status: r.status === undefined ? 200 : r.status,
+      headers: headersOf({}),
+      text: async () => body,
+      json: async () => JSON.parse(body)
+    };
+  };
   const ctx = {
-    env: env || {},
+    env: mergedEnv,
     storage,
     notify(o) { notifications.push(o); },
     http: {
       post: async (url, opts) => {
         const idx = calls.length;
-        calls.push({ url, opts });
-        const r = await responder(url, opts, idx);
-        const body = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
-        return {
-          status: r.status === undefined ? 200 : r.status,
-          headers: headersOf({}),
-          text: async () => body,
-          json: async () => JSON.parse(body)
-        };
+        calls.push({ url, opts, method: 'POST' });
+        return mkResp(await responder(url, opts, idx));
+      },
+      get: async (url, opts) => {
+        const idx = calls.length;
+        calls.push({ url, opts, method: 'GET' });
+        if (!getResponder) throw new Error('no get responder');
+        return mkResp(await getResponder(url, opts, idx));
       }
     }
   };
-  return { ctx, calls, notifications, storage };
+  return { ctx, calls, notifications, storage, env: mergedEnv };
 }
 
 const BASE_STATE = {
@@ -480,6 +490,169 @@ const BASE_STATE = {
   });
   check('capture: 补全 uid 后报 CK 获取成功', r2.notifications.length === 1 &&
     r2.notifications[0].subtitle === 'CK 获取成功' && r2.state.uid === '555', r2.notifications);
+}
+
+// ════════════════ 上游 v1.2.0 点亮 / 抓包新字段 ════════════════
+{
+  // capture 新字段：ETag 请求头优先；access_from；点亮入口参数
+  const r = await runCapture({ cookies: {} }, {
+    url: 'https://m.pinduoduo.net/brand_activity_subsidy.html?__rp_name=xbrand_special_sale&home_rec_goods=1&access_from=fromA&encrypt_access_from=ENC%2B1',
+    headers: headersOf({
+      cookie: 'ETag=cookie-etag',
+      etag: 'header-etag'
+    })
+  });
+  check('capture v1.2: ETag 请求头优先于 Cookie', r.state.etag === 'header-etag', r.state.etag);
+  check('capture v1.2: access_from 写入', r.state.accessFrom === 'fromA', r.state.accessFrom);
+  check('capture v1.2: bsPageUrl 记录点亮入口页', /brand_activity_subsidy\.html/.test(r.state.bsPageUrl || '') &&
+    /home_rec_goods=1/.test(r.state.bsPageUrl || ''), r.state.bsPageUrl);
+  check('capture v1.2: lightEncrypt 解码写入', r.state.lightEncrypt === 'ENC+1', r.state.lightEncrypt);
+  check('capture v1.2: lightAccessFrom 写入', r.state.lightAccessFrom === 'fromA', r.state.lightAccessFrom);
+  check('capture v1.2: lightPageSeenAt 时间戳写入', typeof r.state.lightPageSeenAt === 'number' && r.state.lightPageSeenAt > 0, r.state.lightPageSeenAt);
+}
+{
+  // Cookie 里 ETag 兜底 + Referer 上的点亮入口参数
+  const r = await runCapture({ cookies: {} }, {
+    url: 'https://m.pinduoduo.net/other.html',
+    headers: headersOf({
+      cookie: 'ETag=cookie-etag',
+      referer: 'https://m.pinduoduo.net/xbrand_special_sale.html?encrypt_access_from=REFENC&access_from=refAF'
+    })
+  });
+  check('capture v1.2: Cookie ETag 兜底', r.state.etag === 'cookie-etag', r.state.etag);
+  check('capture v1.2: Referer 上的 lightEncrypt 写入', r.state.lightEncrypt === 'REFENC', r.state.lightEncrypt);
+  check('capture v1.2: Referer 上的 lightAccessFrom 写入', r.state.lightAccessFrom === 'refAF', r.state.lightAccessFrom);
+}
+
+const LIGHT_ON = { PDD_LIGHT_DISABLED: 'false' };
+const todayStr = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
+const SIGNED_INDEX = { result: { signIn: { signBtnStatus: 1 }, point: 5 } };
+const lightMod = (status, cur, target) => ({ result: { light_up_module: { activity_status: status, current_num: cur, target_num: target } } });
+
+{
+  // 复审：LIGHT_DISABLED=true 时不请求点亮接口
+  const rig = makeCheckinRig(BASE_STATE, { PDD_LIGHT_DISABLED: 'true' }, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light: LIGHT_DISABLED=true 不请求点亮接口', rig.calls.length === 1 &&
+    !/special-sale/.test(rig.calls[0].url), rig.calls.map((c) => c.url));
+}
+{
+  // 今日已点亮（22）→ 静默不通知
+  const rig = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(22, 1, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light: 今日已点亮静默跳过', rig.calls.length === 2 &&
+    rig.notifications.length === 1 && rig.notifications[0].subtitle === '今日已打卡', rig.notifications);
+}
+{
+  // 可点亮（20）→ start → 等 0 秒 → end 成功 → 复查 2/3 → 成功通知
+  const rig = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url, opts) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) {
+      const body = JSON.parse(opts.body);
+      if (!rig.calls.some((c) => /light-up\/start_task/.test(c.url))) return { body: lightMod(20, 1, 3) };
+      return { body: lightMod(20, 2, 3) };
+    }
+    if (/light-up\/start_task/.test(url)) {
+      return { body: { result: { code: 0, data: { status: 0, taskId: 'task-1', taskDuration: 0, toast: '开始点亮' } } } };
+    }
+    if (/light-up\/end_task/.test(url)) {
+      return { body: { result: { code: 0, data: { status: 0, toast: '点亮成功', allSuccess: false } } } };
+    }
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  const urls = rig.calls.map((c) => c.url);
+  check('light: 可点亮按 index→start→end→index 调用', urls.length === 5 &&
+    /bybt_point\/index/.test(urls[0]) && /special-sale-coupon\/index/.test(urls[1]) &&
+    /light-up\/start_task/.test(urls[2]) && /light-up\/end_task/.test(urls[3]) &&
+    /special-sale-coupon\/index/.test(urls[4]), urls);
+  const idxBody = JSON.parse(rig.calls[1].opts.body);
+  const startBody = JSON.parse(rig.calls[2].opts.body);
+  const endBody = JSON.parse(rig.calls[3].opts.body);
+  check('light: index payload access_from 默认 home', idxBody.isPostRisk === true && idxBody.access_from === 'home' &&
+    !('encrypt_access_from' in idxBody), idxBody);
+  check('light: start_task payload', startBody.isPostRisk === true, startBody);
+  check('light: end_task 带 task_id', endBody.task_id === 'task-1' && endBody.isPostRisk === true, endBody);
+  const lightNotif = rig.notifications.find((n) => n.subtitle === '消费券点亮成功');
+  check('light: 点亮成功通知含浏览时长/进度', lightNotif &&
+    lightNotif.body === '点亮成功\n本次浏览：0 秒\n点亮进度：2/3', lightNotif);
+  check('light: 点亮请求也带 credentials=omit', rig.calls[2].opts.credentials === 'omit', rig.calls[2].opts.credentials);
+}
+{
+  // 缺入口参数 28 且无 encrypt → 刷新页面抓 encrypt_access_from 后重查，状态仍不可点亮则静默
+  const st = { ...BASE_STATE, lightEncrypt: 'OLD', bsPageUrl: 'https://m.pinduoduo.net/brand_activity_subsidy.html?home_rec_goods=1', etag: 'page-etag' };
+  let getCount = 0;
+  const rig = makeCheckinRig(st, LIGHT_ON, async (url, opts) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(28, 0, 3) };
+    throw new Error('unexpected ' + url);
+  }, async (url, opts) => {
+    getCount++;
+    check('light: 刷新页面走 GET 带 ETag', url === st.bsPageUrl && opts.headers.ETag === 'page-etag' &&
+      opts.credentials === 'omit', opts.headers);
+    return { body: 'xxx "encrypt_access_from":"ENC+9" yyy' };
+  });
+  await checkin(rig.ctx);
+  check('light: 缺入口参数自动抓 encrypt', getCount === 1, getCount);
+  const lightCalls = rig.calls.filter((c) => /special-sale-coupon\/index/.test(c.url));
+  check('light: 状态 28 先带旧 encrypt 再刷新重查', lightCalls.length === 2 &&
+    JSON.parse(lightCalls[0].opts.body).encrypt_access_from === 'OLD' &&
+    JSON.parse(lightCalls[1].opts.body).encrypt_access_from === 'ENC+9', lightCalls.map((c) => c.opts.body));
+  const saved = rig.storage.getJSON('pdd_qx_state_v1');
+  check('light: encrypt 存回状态且不丢原 CK', saved.lightEncrypt === 'ENC+9' && saved.token === BASE_STATE.token &&
+    saved.cookie === undefined && saved.cookies.foo === 'bar', saved);
+}
+{
+  // 状态 28 且没有入口参数 → 通知缺少入口参数
+  const rig = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(28, 0, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  const n = rig.notifications.find((x) => x.subtitle === '消费券点亮缺少入口参数');
+  check('light: 缺入口参数时通知提示打开消费券页', !!n &&
+    /消费券页/.test(n.body), rig.notifications);
+}
+{
+  // 当天已签到跳过打卡，但点亮仍会跑；点亮接口 40001 → 提示 CK 失效
+  const st = { ...BASE_STATE, lastRunDate: todayStr, lastResult: 'signed' };
+  const rig = makeCheckinRig(st, LIGHT_ON, async (url) => {
+    if (/special-sale-coupon\/index/.test(url)) return { body: { success: false, error_code: 40001, error_msg: 'token expired' } };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light: 当天静默跳过打卡但仍跑点亮', rig.calls.length === 1 &&
+    /special-sale-coupon\/index/.test(rig.calls[0].url), rig.calls.map((c) => c.url));
+  check('light: 点亮遇 40001 通知 CK 已失效', rig.notifications.length === 1 &&
+    rig.notifications[0].subtitle === '拼多多 CK 已失效', rig.notifications);
+}
+{
+  // 打卡阶段 40001 → 整轮跳过点亮
+  const rig = makeCheckinRig(BASE_STATE, LIGHT_ON, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: { success: false, error_code: 40001, error_msg: 'token expired' } };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light: 打卡 CK 失效时跳过点亮', rig.calls.length === 1, rig.calls.map((c) => c.url));
+}
+{
+  // NOTIFY_LIGHT=false：点亮提示不通知
+  const rig = makeCheckinRig(BASE_STATE, { PDD_LIGHT_DISABLED: 'false', PDD_NOTIFY_LIGHT: 'false' }, async (url) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(28, 0, 3) };
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  check('light: NOTIFY_LIGHT=false 不弹点亮通知', rig.notifications.length === 1 &&
+    rig.notifications[0].subtitle === '今日已打卡', rig.notifications);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

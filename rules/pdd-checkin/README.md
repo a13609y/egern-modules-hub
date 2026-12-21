@@ -1,8 +1,8 @@
 # 拼多多打卡（自动获取 CK）
 
-拼多多百亿补贴会员打卡（积分签到）的 Egern 原生模块。打开过一次打卡页后自动捕获登录 CK，之后每天定时自动打卡。
+拼多多百亿补贴会员打卡（积分签到）+ 百亿补贴消费券「点亮」浏览任务的 Egern 原生模块。打开过一次打卡页 / 消费券页后自动捕获登录 CK 与活动入口参数，之后每天定时自动打卡、自动点亮。
 
-- 上游 QX 脚本：[ZenmoFeiShi/Qx · pdddk.snippet / pdddk.js v1.0.0](https://github.com/ZenmoFeiShi/Qx)（作者 TG@ZenMoFiShi）
+- 上游 QX 脚本：[ZenmoFeiShi/Qx · pdddk.snippet / pdddk.js v1.2.0](https://github.com/ZenmoFeiShi/Qx)（作者 TG@ZenMoFiShi）
 - 本模块：把上游改成 Egern 原生写法（`export default async function (ctx)` + `ctx.request` / `ctx.http` / `ctx.storage` / `ctx.notify`，不再是 `$task.fetch` / `$prefs` / `$notify`），并把可调项做成模板参数（抓包脚本自身超时固定 10 秒）。
 - 目标客户端：Egern 2.21.0 及以上（原生 `ctx` 脚本接口；不会使用 `rewrites` / 旧式脚本引擎）。
 
@@ -16,9 +16,9 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-check
 
 1. Egern → 工具 → 模块 → `+` → 粘贴上面的地址 → 保存并启用。
 2. 模块带 `mitm.hostnames`（`m.pinduoduo.net`、`api.pinduoduo.com`、`mobile.yangkeduo.com`）。如果证书还没装过：Egern → 工具 → 证书 → 安装证书 → 到 iOS 设置 → 通用 → 关于本机 → 证书信任设置里打开对 Egern 的完全信任。
-3. 打开拼多多（或微信里的拼多多小程序）→ 进「百亿补贴 → 会员 / 打卡页」一次，随便点几个页面。
-   捕获成功会弹通知「拼多多打卡 · CK 获取成功」。看到这条通知就说明 CK 已经存好了。
-4. 之后每天按 `CRON`（默认 08:00）自动打卡；也可以到 Egern → 工具 → 脚本 → 找到「拼多多自动打卡」手动运行一次。
+3. 打开拼多多（或微信里的拼多多小程序）→ 进「百亿补贴 → 会员 / 打卡页」一次，随便点几个页面。捕获成功会弹通知「拼多多打卡 · CK 获取成功」。
+   想用「消费券点亮」的话，再进一次「百亿补贴 → 消费券页（xbrand_special_sale）/ 点亮活动页（brand_activity_subsidy）」，让抓包脚本把 `encrypt_access_from` / `access_from` / 活动页地址记下来（点亮接口需要这些入口参数；没抓到时会尝试从记录的活动页自动刷新，仍缺则会通知提示去打开消费券页）。
+4. 之后每天按 `CRON`（默认 08:00）自动打卡 + 点亮；也可以到 Egern → 工具 → 脚本 → 找到「拼多多自动打卡」手动运行一次。
 
 > 没弹「CK 获取成功」：确认模块已启用、MITM 证书已信任，然后重新进一次打卡页；如果之前抓到过旧 CK，之后每次 token 变化会弹「CK 已更新」。
 
@@ -30,9 +30,12 @@ YAML 里所有可变项都通过 `compat_arguments` + `{{{参数名}}}` 占位�
 | --- | --- | --- |
 | `CAPTURE_DISABLED` | `false` | 开启 = 停用 CK 捕获脚本（不再监听拼多多请求）；已保存的 CK 仍可用于打卡。 |
 | `NOTIFY_CAPTURE` | `true` | 首次捕获 / 更新 CK 时是否通知。 |
-| `CHECKIN_DISABLED` | `false` | 开启 = 停用定时打卡任务，只保留 CK 捕获。 |
-| `CRON` | `0 8 * * *` | 打卡定时（支持 5 段或 6 段 cron）。当天已成功打卡时后续触发静默跳过；当天失败/未确认时再触发会重试（想自动补跑可写 `0,30 8 * * *`）。 |
-| `RUN_TIMEOUT` | `120` | 打卡脚本单次运行超时（秒，上限 600）。脚本会按它留 2 秒余量、把每次请求超时收紧到剩余时间以内，避免在复查前被掐断。 |
+| `CHECKIN_DISABLED` | `false` | 开启 = 停用定时任务（打卡和点亮一起停用），只保留 CK 捕获。 |
+| `LIGHT_DISABLED` | `false` | 开启 = 打卡后不执行消费券「点亮」浏览任务。 |
+| `NOTIFY_LIGHT` | `true` | 点亮结果 / 缺少入口参数等点亮通知是否弹出。 |
+| `LIGHT_MAX_WAIT` | `55` | 点亮浏览任务等待上限（秒，5–180）；实际还受任务剩余时间限制。 |
+| `CRON` | `0 8 * * *` | 打卡 / 点亮定时（支持 5 段或 6 段 cron）。当天已成功打卡时后续触发会跳过打卡（仍会跑点亮）；当天失败/未确认时再触发会重试（想自动补跑可写 `0,30 8 * * *`）。 |
+| `RUN_TIMEOUT` | `180` | 定时脚本单次运行超时（秒，上限 600）。打卡 + 点亮浏览（最多 55 秒）都要装在这段时间里；脚本会按它留 2 秒余量、收紧请求超时与等待时间。 |
 | `REQUEST_TIMEOUT` | `20` | 单次接口请求超时上限（秒，5–120）；实际生效值不会超过任务剩余时间。 |
 | `NOTIFY_CHECKIN` | `true` | 打卡结果是否通知。 |
 | `POLICY` | 空 | 打卡请求的出口策略 / 策略组名（如 `DIRECT`、`Proxy` 或你的策略组名）。留空 = 跟随默认。 |
@@ -62,14 +65,20 @@ modules:
   ^https://mobile.yangkeduo.com/
   ```
 
-  从请求里合并保存：Cookie（`api.pinduoduo.com` 的单独存 `apiCookies`）、`accesstoken` 请求头 / Cookie 里的 `PDDAccessToken`、`pdduid`（url 参数或 Cookie 的 `pdd_user_id`）、`pdd_user_uin`、`anti-token`（长度 ≥ 20 才收）、非 api 域名的手机 `User-Agent`、打卡页 `Referer`。全部存在 `ctx.storage` 的 `pdd_qx_state_v1`（JSON）。
+  从请求里合并保存：Cookie（`api.pinduoduo.com` 的单独存 `apiCookies`）、`accesstoken` 请求头 / Cookie 里的 `PDDAccessToken`、`pdduid`（url 参数或 Cookie 的 `pdd_user_id`）、`pdd_user_uin`、`anti-token`（长度 ≥ 20 才收）、非 api 域名的手机 `User-Agent`、打卡页 `Referer`，以及上游 v1.2.0 新增的：`ETag`（请求头或 Cookie）、`access_from`（url 参数）、点亮活动页 `bsPageUrl`（`brand_activity_subsidy.html` 且带 `home_rec_goods`）、消费券页 `lightEncrypt` / `lightAccessFrom`（`xbrand_special_sale` 页面的 `encrypt_access_from` / `access_from`）与 `lightPageSeenAt`。全部存在 `ctx.storage` 的 `pdd_qx_state_v1`（JSON）。
 - **定时打卡**（`pdd-checkin.js`，`schedule`）：
   1. 无 CK / CK 不完整 → 通知提醒去打开打卡页。
   2. `POST /brand-burberry/bybt_point/index` 查状态（`access_from=home`、`isPostRisk=true`）。
   3. 已打卡 / 今天是打卡抽奖日 / 暂不可打卡 → 只通知，不再发签到请求；抽奖日**不自动抽奖**。
   4. 可打卡 → `POST /brand-burberry/bybt_point/manual_sign`（`is_draw=false`），成功后等 1 秒复查 `index`，通知里带 toast、积分变化、本周已签天数（`signInStatus` 实测是本周已签、周一重置，不是跨周连续打卡）。复查状态不是 `signed`（例如仍显示可打卡）或复查请求没完成（网络失败 / 剩余时间不足）时不报成功、写 `lastResult=unconfirmed` 并通知「打卡结果待确认」；下一轮触发会继续复查，不会被当天静默跳过。
   5. 失效码（40001 / 40003 / 43058）→ 通知「CK 已失效」；风控码（54001 / 54002 / 54003 / 43042 / 10018）或文案含「风控/验证/拦截/频繁/异常/anti」→ 通知「打卡被风控」；响应只有非 0 `error_code`、没有 `success:false` 的失败也按失败处理（`error_code:0` 不算失败）。
-  6. 当天已成功（`lastRunDate=今天` 且 `lastResult=signed`）时再次触发会静默跳过；`lastRunDate` / `lastResult` 写回前会重新读取状态，不会覆盖运行期间抓包脚本写入的新 CK。
+  6. 当天已成功（`lastRunDate=今天` 且 `lastResult=signed`）时签到阶段静默跳过（仍会执行点亮）；`lastRunDate` / `lastResult` 写回前会重新读取状态，不会覆盖运行期间抓包脚本写入的新 CK。打卡阶段收到 CK 失效码时整轮结束、不再执行点亮。
+- **消费券点亮**（同一 schedule 脚本，同步上游 v1.2.0）：
+  1. 没有 CK 时静默跳过；`LIGHT_DISABLED` 开启也跳过。
+  2. `POST /brand-sega/special-sale-coupon/index` 查点亮状态（`light_up_module.activity_status`）；缺 `encrypt_access_from` 而记录过活动页时会 GET 活动页自动提取；状态为设备限制（99）/需解锁（28）/未知（-1）时再刷新一次入口参数；设备限制（99）重试最多 2 次。
+  3. 今日已点亮（22）静默；状态 20/23 且未集满 → `POST /brand-sega/light-up/start_task` 开始浏览任务，按其返回的 `taskDuration` 等待（默认上限 55 秒、且不超过任务剩余预算）→ `POST /brand-sega/light-up/end_task`（失败重试最多 3 次）→ 等 0.8 秒复查 `index`，通知里带 toast、本次浏览秒数、点亮进度 `current_num/target_num`，集满会提示去消费券页兑换。
+  4. 状态表：20 可点亮 / 21 点亮中 / 22 今日已点亮 / 23 可点亮 / 24 已达标待兑换 / 25 点亮失败 / 26、27 已兑换 / 28、29 需解锁 / 30 版本不支持 / 40 待领券 / 41 补券中 / 99 设备限制。
+  5. 状态 28/29 且没有入口参数 → 通知「缺少入口参数，请打开消费券页一次」；状态 99 无入口参数同理，有入口参数则提示设备限制；打卡阶段或点亮接口返回 CK 失效码（40001/40003/43058）会通知 CK 已失效。
 
 ## 已知限制
 
@@ -78,4 +87,6 @@ modules:
 - 打卡接口和字段随拼多多版本可能变化（上游就是逆向接口 + 启发式判断状态）；遇到「今日暂不可打卡 / 未知状态」先看通知里的字段，必要时对照上游更新。
 - `signInStatus` 显示的是「本周已签天数」，不是跨周连续打卡总数：真机 12/19（六）1 天、12/20（日）2 天、12/21（一）又回到 1 天，与周重置一致。通知文案已按「本周已签」显示；如果要跨周连续天数，需要另抓 `index` 响应找对应字段。
 - 抽奖日只跳过、不抽奖（与上游行为一致）。
+- 点亮活动属于拼多多灰度/账号参与的玩法：账号没参与时接口可能不返回 `light_up_module`（通知「消费券点亮不可用」），设备限制（99）也只重试不走其它解法；这些判断都是上游 v1.2.0 的经验值，本仓库只做了离线模拟测试，真机行为以实际通知为准。
+- 点亮会占任务时间（最多等待 `LIGHT_MAX_WAIT` 秒 + 请求重试）：默认 `RUN_TIMEOUT` 已从 120 提到 180；如果改小 `RUN_TIMEOUT`，脚本会按剩余预算缩短等待甚至跳过点亮。
 - 需要 MITM 才能读到 HTTPS 请求头；模块本身不写分流规则（不干扰你的策略 / DNS）。

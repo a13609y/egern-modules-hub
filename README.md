@@ -23,7 +23,7 @@ rules/              规则 / URL 重写 / MITM / http_response 类模块
 ├── youtube/        YouTube 增强（去广告/后台播放/画中画/原生下载，8 个原生开关；每日自动跟随上游 main、按锁定 SHA 生成）
 ├── fanqie-adblock/ 番茄小说去广告（穿山甲 / 广告计费 / 章末视频，跟随上游）
 ├── pingme/         PingMe 签到 + 看视频奖励（拆成两条独立定时任务，可单独开关）
-├── pdd-checkin/    拼多多打卡（自动获取 CK；定时打卡，cron/超时/通知/出口策略等模板参数可调）
+├── pdd-checkin/    拼多多打卡 + 消费券点亮（自动获取 CK；定时打卡/点亮，13 个模板参数可调）
 ├── china/          中国规则集（大陆域名 8,400+ / IPv4 6,200+ / IPv6 3,400+ 段，no_resolve: true，每天跟随上游）
 rulesets/           纯规则集（不含模块，直接给 rule_set 引用）
 ├── foreign-domains/ 国外域名规则集（26,000+ 条，每天更新）
@@ -64,7 +64,7 @@ CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git d
 | [YouTube 增强](rules/youtube/README.md) | 去 YouTube 广告（播放器 ad_break／计费／推广位）、后台播放与 PiP、最高画质、Shorts／小游戏／竖屏直播／商店入口隐藏、Jump Ahead、实验性原生下载；基于 IBL3ND/module（源自 Maasea Apache-2.0 → gholts）每日自动跟随上游 main、按锁定 SHA 生成，8 个原生 env_schema 开关（取代上游 compat_arguments）；整体再分发许可状态待权利人确认，见该目录 NOTICE | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/youtube/youtube.yaml` |
 | [番茄小说去广告](rules/fanqie-adblock/README.md) | 穿山甲 / 广告计费 / 广告素材 / 章末视频，域名表每天跟随上游聚合 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/fanqie-adblock/fanqie-adblock.yaml` |
 | [PingMe 签到 + 看视频奖励](rules/pingme/README.md) | 签到（滚动签到小时 + 当天追赶制）与看视频得奖励拆成两条独立定时任务，各自 cron / 超时 / 开关，支持多账号 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme.yaml` |
-| [拼多多打卡](rules/pdd-checkin/README.md) | 百亿补贴会员打卡：打开打卡页自动捕获 CK（MITM http_request），每天定时自动打卡（schedule）；原生 ctx 脚本，cron / 超时 / 通知开关 / 出口策略 / UA / Referer 等 10 个模板参数（compat_arguments） | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.yaml` |
+| [拼多多打卡 + 消费券点亮](rules/pdd-checkin/README.md) | 百亿补贴会员打卡 + 消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）：打开打卡页 / 消费券页自动捕获 CK 与入口参数（MITM http_request），每天定时自动打卡和点亮（schedule）；原生 ctx 脚本，cron / 超时 / 通知开关 / 点亮开关 / 出口策略 / UA / Referer 等 13 个模板参数（compat_arguments） | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.yaml` |
 | [中国规则集](rules/china/README.md) | 大陆域名 8,421 条（后缀 8,339 / 精确 79 / 正则 3）+ IPv4 6,221 段 + IPv6 3,444 段，顶层 `no_resolve: true`（IP 规则不触发额外 DNS 解析）；纯规则集，命中走 `DIRECT` | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/china/china.yaml` |
 | [国外域名规则集](rulesets/foreign-domains/README.md) | 26,000+ 条国外域名（v2fly geolocation-!cn + Loyalsoldier proxy），已剔除中国域名；纯规则集，给 `rule_set` 引用 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rulesets/foreign-domains/foreign-domains.yaml` |
 
