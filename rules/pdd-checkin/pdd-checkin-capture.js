@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.3
+@version 1.0.4
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -27,6 +27,10 @@
   - 检测到 pdduid 变化（切换账号）时清空旧账号的 token/Cookie/uin/anti-token/活动入口/上次打卡状态，避免新旧账号凭证混在一起；
   - 不再保存 apiCookies（打卡只读 cookies，纯重复凭证；旧 state 里的 apiCookies 会清掉）；
   - api.pinduoduo.com 的 Cookie 不再合并进 state（仍会从它的请求头 / Cookie 里读 ETag、accesstoken、anti-token）。
+@version 1.0.4（切账号复审）：
+  - 切账号那次请求没有 accesstoken 头时，Cookie 里的新 PDDAccessToken 也会补进 token（原条件 !oldToken 被旧账号 token 卡住）；
+  - 切账号判定要求佐证（Cookie 的 pdd_user_id 变了，或 url pdduid 变了且带新 accesstoken、Cookie 里没有相反 uid），
+    不再仅凭 url 上的 pdduid 就清空凭证，避免分享/助力链接误触发。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -175,14 +179,23 @@ function pddCaptureRequest(ctx, req) {
   const oldToken = st.token || "";
   const oldUid = st.uid || "";
   const cookieMap = pddParseCookie(pddHeader(headers, "cookie"));
+  const hdrToken = pddHeader(headers, "accesstoken").trim();
 
-  // 先看本次请求带来的账号 uid（url pdduid 或 Cookie pdd_user_id），判断是否切换账号
+  // 先看本次请求带来的账号 uid：Cookie 的 pdd_user_id 是权威；url pdduid 需要佐证才认（避免分享/助力链接误切账号）
   const uidMatch = url.match(/[?&]pdduid=(\d+)/);
+  const urlUid = uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "";
   const cookieUid = cookieMap.pdd_user_id && cookieMap.pdd_user_id !== "0" ? cookieMap.pdd_user_id : "";
   const webUid = st.cookies && st.cookies.pdd_user_id && st.cookies.pdd_user_id !== "0" ? st.cookies.pdd_user_id : "";
-  const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") || cookieUid || webUid;
+  let switchReason = "";
+  if (oldUid) {
+    if (cookieUid && cookieUid !== oldUid) switchReason = "Cookie uid";
+    else if (urlUid && urlUid !== oldUid && !cookieUid && hdrToken && hdrToken !== oldToken) switchReason = "url pdduid + 新 token";
+  }
+  const uidCandidate = switchReason
+    ? (cookieUid || urlUid)
+    : (cookieUid || (urlUid && (!oldUid || urlUid === oldUid || (hdrToken && hdrToken !== oldToken)) ? urlUid : (oldUid || webUid || "")));
   let accountSwitched = false;
-  if (uidCandidate && st.uid && uidCandidate !== st.uid) {
+  if (switchReason) {
     accountSwitched = true;
     delete st.token;
     delete st.uid;
@@ -201,7 +214,7 @@ function pddCaptureRequest(ctx, req) {
     delete st.lastResult;
     st.cookies = {};
     dirty = true;
-    pddLog("检测到拼多多账号切换，已清空旧账号凭证");
+    pddLog("检测到拼多多账号切换（" + switchReason + "），已清空旧账号凭证");
   }
   // apiCookies 不再使用（打卡只读 cookies）；清掉旧 state 里的 apiCookies，减少重复凭证
   if (st.apiCookies !== undefined) {
@@ -223,17 +236,16 @@ function pddCaptureRequest(ctx, req) {
     dirty = true;
   }
 
-  const hdrToken = pddHeader(headers, "accesstoken").trim();
   const web = st.cookies || {};
 
   if (hdrToken) {
-    if (hdrToken !== oldToken) {
+    if (hdrToken !== oldToken || accountSwitched || !st.token) {
       st.token = hdrToken;
       st.cookies = st.cookies || {};
       st.cookies.PDDAccessToken = hdrToken;
       dirty = true;
     }
-  } else if (!oldToken && web.PDDAccessToken) {
+  } else if ((!oldToken || accountSwitched) && web.PDDAccessToken) {
     st.token = web.PDDAccessToken;
     dirty = true;
   }

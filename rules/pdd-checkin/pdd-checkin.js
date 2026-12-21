@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.2
+@version 1.1.3
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 v1.1.0：同步上游 pdddk.js v1.2.0，新增「消费券点亮」（点亮任务：查状态 → 开始浏览任务 → 等待 → 完成任务 → 复查进度）。
@@ -17,6 +17,8 @@ v1.1.2（老残余清理）：
   - start_task 未成功且记录过活动页 / 有 encrypt 时，刷新入口参数后重试一次；
   - 日志不再打印 uid 明文和响应 body 截断，uid 改为掩码、body 只记长度；
   - PDD_RUN_TIMEOUT 在脚本内 clamp 5-600，YAML 调度 timeout 固定为 600 兜底（不再直接把占位符填进 timeout）。
+v1.1.3（切账号复审）：
+  - start_task 失败刷新入口参数后的重试前也过一遍预算守卫，刷新 GET 花太久就直接放弃重试，不再制造半截任务。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
 调拼多多百亿补贴会员页打卡接口：
   POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
@@ -774,6 +776,10 @@ async function pddLightUpCron(ctx, cfg, deadline) {
 
   let start = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt > 1 && deadline - Date.now() < startGuardMs) {
+      pddLog("点亮：刷新入口参数后剩余时间不足，不再重试 start_task");
+      break;
+    }
     try {
       start = await pddLightStart(ctx, cfg, st, deadline);
     } catch (e) {

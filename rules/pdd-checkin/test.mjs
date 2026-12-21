@@ -765,5 +765,80 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   check('checkin v1.1.2: 重试成功后点亮通知', !!succ && /点亮进度：2\/3/.test(succ.body), rig.notifications);
 }
 
+{
+  // 切账号复审：没有 accesstoken 头、只靠 Cookie 的新 PDDAccessToken 也能补上 token
+  const r = await runCapture({ ...BASE_STATE, lastRunDate: '2026-12-20', lastResult: 'signed' }, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=555444',
+    headers: headersOf({
+      cookie: 'pdd_user_id=555444; PDDAccessToken=cookie-new-tok; pdd_user_uin=uin-new'
+    })
+  });
+  check('capture v1.0.4: 切账号 Cookie 新 token 被采纳', r.state.uid === '555444' &&
+    r.state.token === 'cookie-new-tok' && r.state.cookies.PDDAccessToken === 'cookie-new-tok' &&
+    r.state.uin === 'uin-new', r.state);
+  check('capture v1.0.4: 切账号 Cookie token 也通知获取成功', r.notifications.length === 1 &&
+    r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+{
+  // 切账号复审：URL 带别人的 pdduid 但 Cookie  uid 还是自己 → 不误切、不清凭证
+  const prev = { ...BASE_STATE, lastRunDate: '2026-12-20', lastResult: 'signed' };
+  const r = await runCapture(prev, {
+    url: 'https://m.pinduoduo.net/shared.html?pdduid=777777',
+    headers: headersOf({
+      cookie: 'pdd_user_id=123456; PDDAccessToken=tok-abc; extra=1'
+    })
+  });
+  check('capture v1.0.4: 分享链接 pdduid 不误判切账号', r.state.uid === '123456' &&
+    r.state.token === 'tok-abc' && r.state.cookies.foo === 'bar' && r.state.cookies.extra === '1' &&
+    r.state.lastResult === 'signed', r.state);
+  check('capture v1.0.4: 误切保护时不发通知', r.notifications.length === 0, r.notifications);
+}
+{
+  // 切账号复审：URL pdduid 变化 + 带新 accesstoken（Cookie 无相反 uid）→ 仍然切账号
+  const r = await runCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=777777',
+    headers: headersOf({
+      cookie: 'foo=bar2',
+      accesstoken: 'tok-new'
+    })
+  });
+  check('capture v1.0.4: pdduid 变化 + 新 token 仍能切账号', r.state.uid === '777777' &&
+    r.state.token === 'tok-new' && r.state.cookies.foo === 'bar2' && r.state.cookies.old === undefined, r.state);
+  check('capture v1.0.4: 新 token 切账号通知获取成功', r.notifications.length === 1 &&
+    r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+{
+  // 复审5：刷新入口参数后剩余预算不足，不再重试 start_task
+  const st = { ...BASE_STATE, lightEncrypt: 'OLD', bsPageUrl: 'https://m.pinduoduo.net/brand_activity_subsidy.html?home_rec_goods=1' };
+  const realNow = Date.now;
+  let fakeNow = realNow();
+  Date.now = () => fakeNow;
+  try {
+    let startCount = 0;
+    let getCount = 0;
+    const rig = makeCheckinRig(st, { PDD_LIGHT_DISABLED: 'false', PDD_REQUEST_TIMEOUT: '5', PDD_RUN_TIMEOUT: '22' }, async (url) => {
+      if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+      if (/special-sale-coupon\/index/.test(url)) return { body: lightMod(20, 1, 3) };
+      if (/light-up\/start_task/.test(url)) {
+        startCount++;
+        return { body: { result: { code: 123, data: { status: -1, toast: '入口失效' } } } };
+      }
+      throw new Error('unexpected ' + url);
+    }, async () => {
+      getCount++;
+      fakeNow += 3500;
+      return { body: 'xx "encrypt_access_from":"NEWENC" yy' };
+    });
+    await checkin(rig.ctx);
+    const endCalled = rig.calls.some((c) => /light-up\/end_task/.test(c.url));
+    check('checkin v1.1.3: 刷新后预算不足不重试 start', startCount === 1 && getCount === 1 && !endCalled,
+      { startCount, getCount, endCalled });
+    const fail = rig.notifications.find((n) => n.subtitle === '消费券点亮失败');
+    check('checkin v1.1.3: 预算不足重试放弃后通知失败', !!fail && /开始任务未成功（123）/.test(fail.body), rig.notifications);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
