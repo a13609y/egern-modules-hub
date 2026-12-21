@@ -112,8 +112,7 @@ const BASE_STATE = {
   antiToken: 'anti-0123456789abcdefghijklmnop',
   ua: 'RealAppUA/1.0 iPhone',
   pageUrl: 'https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing',
-  cookies: { foo: 'bar', PDDAccessToken: 'tok-abc' },
-  apiCookies: { api_x: '1' }
+  cookies: { foo: 'bar', PDDAccessToken: 'tok-abc' }
 };
 
 // ════════════════ 捕获脚本 ════════════════
@@ -161,8 +160,8 @@ const BASE_STATE = {
   check('capture: token 更新为新值', r.state.token === 'tok-new' && r.state.cookies.PDDAccessToken === 'tok-new', r.state.token);
 }
 {
-  // api 域名：Cookie 进 apiCookies；不收 UA；没有 accesstoken 时从 Cookie 补 token
-  const st = { cookies: {}, apiCookies: {} };
+  // api 域名：Cookie 不再合并进 state，旧 apiCookies 清掉；不收 UA；Cookie 不补 token
+  const st = { cookies: {}, apiCookies: { old_api: 'x' } };
   const r = await runCapture(st, {
     url: 'https://api.pinduoduo.com/api/foo?pdduid=0',
     headers: headersOf({
@@ -170,8 +169,9 @@ const BASE_STATE = {
       'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_2) Mobile/15E148'
     })
   });
-  check('capture: api 域名 Cookie 进 apiCookies', r.state.apiCookies.api_c === '1' &&
-    r.state.apiCookies.PDDAccessToken === 'cookie-tok', r.state.apiCookies);
+  check('capture: api 域名 Cookie 不再进 state', r.state.apiCookies === undefined &&
+    r.state.cookies.api_c === undefined && r.state.cookies.PDDAccessToken === undefined, r.state);
+  check('capture: 旧 apiCookies 被清理', !('apiCookies' in r.state), r.state);
   check('capture: api 域名 Cookie 不补 token（与上游一致，只认网页 Cookie）', r.state.token === undefined, r.state.token);
   check('capture: api 域名不收 UA', r.state.ua === undefined, r.state.ua);
   check('capture: 无 token 变化不通知', r.notifications.length === 0, r.notifications);
@@ -697,6 +697,72 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
     !urls.some((u) => /start_task|end_task/.test(u)), urls);
   const nSkip = rig.notifications.find((x) => x.subtitle === '消费券点亮未完成');
   check('light v1.1.1: 预算不够通知未开始浏览任务', !!nSkip && /剩余时间不足，未开始浏览任务/.test(nSkip.body), rig.notifications);
+}
+
+{
+  // 老残余清理：切换账号（pdduid 变化）清空旧账号凭证与打卡状态
+  const prev = { ...BASE_STATE, lightEncrypt: 'OLDENC', lightAccessFrom: 'oldAF',
+    bsPageUrl: 'https://m.pinduoduo.net/brand_activity_subsidy.html?home_rec_goods=1',
+    accessFrom: 'oldFrom', lastRunDate: '2026-12-20', lastResult: 'signed' };
+  const r = await runCapture(prev, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=999888&access_from=newAF',
+    headers: headersOf({
+      cookie: 'pdd_user_id=999888; pdd_user_uin=newUin; PDDAccessToken=newtok; other=2',
+      accesstoken: 'newtok',
+      'anti-token': 'anti-new-0123456789abcdefghij',
+      referer: 'https://m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing'
+    })
+  });
+  const st = r.state;
+  check('capture v1.0.3: 切账号清空旧 Cookie/Token 并换新', st.uid === '999888' && st.token === 'newtok' &&
+    st.cookies.other === '2' && st.cookies.foo === undefined && st.uin === 'newUin' &&
+    st.antiToken === 'anti-new-0123456789abcdefghij', st);
+  check('capture v1.0.3: 切账号清空旧点亮入口/打卡状态', st.lightEncrypt === undefined && st.lightAccessFrom === undefined &&
+    st.bsPageUrl === undefined && st.lastRunDate === undefined && st.lastResult === undefined &&
+    st.accessFrom === 'newAF', st);
+  check('capture v1.0.3: 切账号通知 CK 获取成功', r.notifications.length === 1 &&
+    r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+{
+  // 老残余清理：抽奖日当天已签到 → 判为今日已打卡（不是抽奖日跳过）
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({
+    body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, isDraw: true, status: 1 }], signInStatus: 3 }, point: 9 } }
+  }));
+  await checkin(rig.ctx);
+  check('checkin v1.1.2: 抽奖日已签到判为今日已打卡', rig.notifications[0].subtitle === '今日已打卡' &&
+    rig.storage.getJSON('pdd_qx_state_v1').lastResult === 'signed', rig.notifications[0]);
+}
+{
+  // 老残余清理：start_task 失败 → 刷新 encrypt 后重试一次成功
+  const st = { ...BASE_STATE, lightEncrypt: 'OLDENC', bsPageUrl: 'https://m.pinduoduo.net/brand_activity_subsidy.html?home_rec_goods=1' };
+  let startCount = 0;
+  let getCount = 0;
+  const rig = makeCheckinRig(st, LIGHT_ON, async (url, opts) => {
+    if (/bybt_point\/index/.test(url)) return { body: SIGNED_INDEX };
+    if (/special-sale-coupon\/index/.test(url)) {
+      const seenStart = rig.calls.some((c) => /light-up\/start_task/.test(c.url));
+      return { body: seenStart ? lightMod(20, 2, 3) : lightMod(20, 1, 3) };
+    }
+    if (/light-up\/start_task/.test(url)) {
+      startCount++;
+      if (startCount === 1) return { body: { result: { code: 123, data: { status: -1, toast: '入口失效' } } } };
+      return { body: { result: { code: 0, data: { status: 0, taskId: 't2', taskDuration: 0, toast: 'ok' } } } };
+    }
+    if (/light-up\/end_task/.test(url)) {
+      return { body: { result: { code: 0, data: { status: 0, toast: '盘点完成', allSuccess: false } } } };
+    }
+    throw new Error('unexpected ' + url);
+  }, async () => {
+    getCount++;
+    return { body: 'xx "encrypt_access_from":"NEWENC" yy' };
+  });
+  await checkin(rig.ctx);
+  const starts = rig.calls.filter((c) => /light-up\/start_task/.test(c.url));
+  check('checkin v1.1.2: start 失败后刷新 encrypt 重试一次', getCount === 1 && starts.length === 2 &&
+    JSON.parse(starts[0].opts.body).encrypt_access_from === 'OLDENC' &&
+    JSON.parse(starts[1].opts.body).encrypt_access_from === 'NEWENC', { getCount, starts: starts.map((c) => c.opts.body) });
+  const succ = rig.notifications.find((n) => n.subtitle === '消费券点亮成功');
+  check('checkin v1.1.2: 重试成功后点亮通知', !!succ && /点亮进度：2\/3/.test(succ.body), rig.notifications);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.2
+@version 1.0.3
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -11,7 +11,6 @@
 只读请求头，不改请求，永远原样放行（返回 undefined）。
 
 逻辑与上游 ZenmoFeiShi/Qx pdddk.js v1.0.0 的 pddCaptureRequest 逐项对应：
-  - api.pinduoduo.com 的 Cookie 单独放 apiCookies（避免与网页 Cookie 互相覆盖）
   - 有 accesstoken 请求头 → 更新 token；没有且本地尚无 token → 从 Cookie 的 PDDAccessToken 补
   - pdduid 只取 url 里的非 0 数字；pdd_user_uin 取自网页 Cookie
   - anti-token 长度 >= 20 才收
@@ -24,6 +23,10 @@
   - access_from（url 参数）
   - 消费券点亮入口：bsPageUrl（brand_activity_subsidy.html + home_rec_goods）、
     lightEncrypt / lightAccessFrom（xbrand_special_sale 页面的 encrypt_access_from / access_from）、lightPageSeenAt
+@version 1.0.3（老残余清理）：
+  - 检测到 pdduid 变化（切换账号）时清空旧账号的 token/Cookie/uin/anti-token/活动入口/上次打卡状态，避免新旧账号凭证混在一起；
+  - 不再保存 apiCookies（打卡只读 cookies，纯重复凭证；旧 state 里的 apiCookies 会清掉）；
+  - api.pinduoduo.com 的 Cookie 不再合并进 state（仍会从它的请求头 / Cookie 里读 ETag、accesstoken、anti-token）。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -167,15 +170,50 @@ function pddCaptureRequest(ctx, req) {
   const headers = (req && req.headers) || {};
   const st = pddLoad(ctx);
   const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
-  const bucketName = isApiHost ? "apiCookies" : "cookies";
-  if (!st[bucketName] || typeof st[bucketName] !== "object") st[bucketName] = {};
 
   let dirty = false;
   const oldToken = st.token || "";
   const oldUid = st.uid || "";
-
   const cookieMap = pddParseCookie(pddHeader(headers, "cookie"));
-  if (Object.keys(cookieMap).length && pddMergeCookies(st[bucketName], cookieMap)) dirty = true;
+
+  // 先看本次请求带来的账号 uid（url pdduid 或 Cookie pdd_user_id），判断是否切换账号
+  const uidMatch = url.match(/[?&]pdduid=(\d+)/);
+  const cookieUid = cookieMap.pdd_user_id && cookieMap.pdd_user_id !== "0" ? cookieMap.pdd_user_id : "";
+  const webUid = st.cookies && st.cookies.pdd_user_id && st.cookies.pdd_user_id !== "0" ? st.cookies.pdd_user_id : "";
+  const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") || cookieUid || webUid;
+  let accountSwitched = false;
+  if (uidCandidate && st.uid && uidCandidate !== st.uid) {
+    accountSwitched = true;
+    delete st.token;
+    delete st.uid;
+    delete st.uin;
+    delete st.antiToken;
+    delete st.etag;
+    delete st.pageUrl;
+    delete st.accessFrom;
+    delete st.bsPageUrl;
+    delete st.lightEncrypt;
+    delete st.lightAccessFrom;
+    delete st.encryptAccessFrom;
+    delete st.lightPageSeenAt;
+    delete st.apiCookies;
+    delete st.lastRunDate;
+    delete st.lastResult;
+    st.cookies = {};
+    dirty = true;
+    pddLog("检测到拼多多账号切换，已清空旧账号凭证");
+  }
+  // apiCookies 不再使用（打卡只读 cookies）；清掉旧 state 里的 apiCookies，减少重复凭证
+  if (st.apiCookies !== undefined) {
+    delete st.apiCookies;
+    dirty = true;
+  }
+  if (!isApiHost) {
+    if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
+    if (Object.keys(cookieMap).length && pddMergeCookies(st.cookies, cookieMap)) dirty = true;
+  } else if (!st.cookies || typeof st.cookies !== "object") {
+    st.cookies = {};
+  }
 
   const ckEtag = cookieMap.ETag || cookieMap.etag || "";
   const hdrEtag = pddHeader(headers, "etag").trim();
@@ -200,10 +238,7 @@ function pddCaptureRequest(ctx, req) {
     dirty = true;
   }
 
-  const uidMatch = url.match(/[?&]pdduid=(\d+)/);
-  const uidCandidate = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") ||
-    (web.pdd_user_id && web.pdd_user_id !== "0" ? web.pdd_user_id : "");
-  if (uidCandidate && uidCandidate !== "0" && uidCandidate !== st.uid) {
+  if (uidCandidate && uidCandidate !== st.uid) {
     st.uid = uidCandidate;
     dirty = true;
   }
@@ -262,7 +297,7 @@ function pddCaptureRequest(ctx, req) {
   }
 
   const tokenChanged = !!(st.token && st.token !== oldToken);
-  const wasComplete = !!(oldToken && oldUid);
+  const wasComplete = accountSwitched ? false : !!(oldToken && oldUid);
   const isComplete = !!(st.token && st.uid);
   if (dirty) {
     st.updatedAt = Date.now();

@@ -73,8 +73,8 @@ compat_arguments_schema:
     default_value: "0 8 * * *"
 
   RUN_TIMEOUT:
-    name: "任务超时（秒）"
-    description: "定时脚本单次运行超时，上限 600。默认 180 秒（打卡 3 次请求 + 复查，再点亮最多等 55 秒浏览 + 复查；脚本会按这个时间留 2 秒余量收紧请求超时和等待时间）。"
+    name: "任务预算（秒）"
+    description: "脚本内部运行预算（5-600 自动 clamp，默认 180 秒；打卡 3 次请求 + 复查，再点亮最多等 55 秒浏览 + 复查）。脚本会按它留 2 秒余量收紧请求超时和等待时间；Egern 调度 timeout 固定给到上限 600 兜底（不再用占位符填 timeout）。"
     default_value: 180
 
   REQUEST_TIMEOUT:
@@ -115,7 +115,7 @@ scriptings:
   - http_request:
       name: "拼多多 CK 捕获"
       match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.2"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.3"
       timeout: 10
       env:
         PDD_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
@@ -124,8 +124,8 @@ scriptings:
   - schedule:
       name: "拼多多自动打卡"
       cron: "{{{CRON}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.1.1"
-      timeout: {{{RUN_TIMEOUT}}}
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.1.2"
+      timeout: 600
       env:
         PDD_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
         PDD_REQUEST_TIMEOUT: "{{{REQUEST_TIMEOUT}}}"
