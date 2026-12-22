@@ -1,5 +1,5 @@
 name: 拼多多打卡（自动获取 CK）
-description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分 + 百亿补贴消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）。Egern 原生 ctx 脚本（http_request + schedule），cron / 超时 / 通知 / 点亮开关 / 出口策略 / UA 等 13 个模板参数可调。
+description: 打开拼多多百亿补贴会员打卡页自动捕获 CK，每天按 cron 定时自动打卡领积分 + 百亿补贴消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）。额外捕获响应 Set-Cookie 帮 CK 续期保活。Egern 原生 ctx 脚本（http_request + http_response + schedule），cron / 超时 / 通知 / 点亮开关 / 出口策略 / UA 等 13 个模板参数可调。
 author: TG@ZenMoFiShi（Egern 原生化：a13609y）
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/pdd-checkin
 icon: https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/icon.png
@@ -115,16 +115,23 @@ scriptings:
   - http_request:
       name: "拼多多 CK 捕获"
       match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.0.4"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.0"
       timeout: 10
       env:
         PDD_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
       disabled: {{{CAPTURE_DISABLED}}}
 
+  - http_response:
+      name: "拼多多 Cookie 刷新捕获"
+      match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.0"
+      timeout: 10
+      disabled: {{{CAPTURE_DISABLED}}}
+
   - schedule:
       name: "拼多多自动打卡"
       cron: "{{{CRON}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.1.3"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.2.0"
       timeout: 600
       env:
         PDD_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"

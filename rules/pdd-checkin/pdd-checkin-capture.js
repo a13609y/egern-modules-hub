@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.0.4
+@version 1.1.0
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -31,6 +31,10 @@
   - 切账号那次请求没有 accesstoken 头时，Cookie 里的新 PDDAccessToken 也会补进 token（原条件 !oldToken 被旧账号 token 卡住）；
   - 切账号判定要求佐证（Cookie 的 pdd_user_id 变了，或 url pdduid 变了且带新 accesstoken、Cookie 里没有相反 uid），
     不再仅凭 url 上的 pdduid 就清空凭证，避免分享/助力链接误触发。
+@version 1.1.0（Cookie 保活）：
+  - 同一脚本同时处理 http_request 与 http_response：响应里的 Set-Cookie 会合并回 state
+    （PDDAccessToken 变化时同步 st.token）；Max-Age=0 / 过期删除也会删掉对应 Cookie，
+    用于接住拼多多服务端刷新/延长登录 Cookie（3 天到期问题的保活补充）。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -112,6 +116,55 @@ function pddParseCookie(str) {
     if (key) map[key] = val;
   });
   return map;
+}
+
+function pddSetCookieLines(headers) {
+  if (!headers) return [];
+  let vals = [];
+  try {
+    if (typeof headers.getAll === "function") {
+      const arr = headers.getAll("set-cookie");
+      if (Array.isArray(arr)) vals = arr;
+      else if (arr !== null && arr !== undefined) vals = [arr];
+    } else if (typeof headers.get === "function") {
+      const v = headers.get("set-cookie");
+      if (v !== null && v !== undefined && v !== "") vals = [v];
+    }
+  } catch (e) {}
+  if (!vals.length) {
+    try {
+      const keys = Object.keys(headers);
+      for (let i = 0; i < keys.length; i++) {
+        if (String(keys[i]).toLowerCase() === "set-cookie") {
+          const v = headers[keys[i]];
+          if (Array.isArray(v)) vals = v;
+          else if (v !== undefined && v !== null && v !== "") vals = [v];
+        }
+      }
+    } catch (e) {}
+  }
+  const out = [];
+  vals.forEach(function (v) {
+    String(v).split(/,\s*(?=[A-Za-z0-9_.\-]+=)/).forEach(function (part) {
+      const line = part.trim();
+      if (line) out.push(line);
+    });
+  });
+  return out;
+}
+
+function pddParseSetCookie(line) {
+  const parts = String(line || "").split(";");
+  const nv = parts[0] || "";
+  const idx = nv.indexOf("=");
+  if (idx <= 0) return null;
+  const name = nv.slice(0, idx).trim();
+  const value = nv.slice(idx + 1).trim();
+  if (!name) return null;
+  const attrs = parts.slice(1).join(";");
+  const expired = /max-age\s*=\s*0(?:\D|$)/i.test(attrs) ||
+    /expires\s*=\s*thu,\s*01\s*jan\s*1970/i.test(attrs);
+  return { name: name, value: value, expired: expired };
 }
 
 function pddParseQuery(url) {
@@ -329,13 +382,59 @@ function pddCaptureRequest(ctx, req) {
   }
 }
 
+function pddCaptureResponse(ctx, req, resp) {
+  const url = String((req && req.url) || "");
+  const headers = (resp && resp.headers) || {};
+  const lines = pddSetCookieLines(headers);
+  if (!lines.length) return;
+  const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
+  const st = pddLoad(ctx);
+  if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
+  let changed = false;
+  let tokenChanged = false;
+  lines.forEach(function (line) {
+    const c = pddParseSetCookie(line);
+    if (!c) return;
+    // api 域名只认 PDDAccessToken，其它 Cookie 不混进网页 Cookie 罐
+    if (isApiHost && c.name !== "PDDAccessToken") return;
+    if (c.expired) {
+      if (c.name in st.cookies) {
+        delete st.cookies[c.name];
+        changed = true;
+      }
+      if (c.name === "PDDAccessToken" && st.token) {
+        delete st.token;
+        tokenChanged = true;
+        changed = true;
+      }
+    } else {
+      if (st.cookies[c.name] !== c.value) {
+        st.cookies[c.name] = c.value;
+        changed = true;
+      }
+      if (c.name === "PDDAccessToken" && st.token !== c.value) {
+        st.token = c.value;
+        tokenChanged = true;
+        changed = true;
+      }
+    }
+  });
+  if (changed) {
+    st.updatedAt = Date.now();
+    pddSave(ctx, st);
+    pddLog("响应 Set-Cookie 已更新" + (tokenChanged ? "（PDDAccessToken 已刷新）" : "") +
+      "，Cookie 项数=" + Object.keys(st.cookies || {}).length);
+  }
+}
+
 export default async function (ctx) {
   try {
     if (!ctx || !ctx.request || !ctx.storage) return;
-    pddCaptureRequest(ctx, ctx.request);
+    if (ctx.response) pddCaptureResponse(ctx, ctx.request, ctx.response);
+    else pddCaptureRequest(ctx, ctx.request);
   } catch (e) {
     pddLog("hook 异常：" + pddError(e));
   }
-  // 不返回任何改写对象 → Egern 原样放行请求
+  // 不返回任何改写对象 → Egern 原样放行请求 / 响应
   return;
 }

@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.3
+@version 1.2.0
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 v1.1.0：同步上游 pdddk.js v1.2.0，新增「消费券点亮」（点亮任务：查状态 → 开始浏览任务 → 等待 → 完成任务 → 复查进度）。
@@ -19,6 +19,9 @@ v1.1.2（老残余清理）：
   - PDD_RUN_TIMEOUT 在脚本内 clamp 5-600，YAML 调度 timeout 固定为 600 兜底（不再直接把占位符填进 timeout）。
 v1.1.3（切账号复审）：
   - start_task 失败刷新入口参数后的重试前也过一遍预算守卫，刷新 GET 花太久就直接放弃重试，不再制造半截任务。
+v1.2.0（Cookie 保活）：
+  - 打卡 / 点亮接口响应里的 Set-Cookie 会合并回 state（PDDAccessToken 变化时同步更新 token），
+    服务端若在响应里续期登录 Cookie，cron 自己就能把 CK 续上，不用等打开 App 抓包。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
 调拼多多百亿补贴会员页打卡接口：
   POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
@@ -211,6 +214,97 @@ function pddNotifyAuth(ctx, cfg, body) {
   try { ctx.notify({ title: PDD_NAME, subtitle: "拼多多 CK 已失效", body: body || "" }); } catch (e) {}
 }
 
+function pddSetCookieLines(headers) {
+  if (!headers) return [];
+  let vals = [];
+  try {
+    if (typeof headers.getAll === "function") {
+      const arr = headers.getAll("set-cookie");
+      if (Array.isArray(arr)) vals = arr;
+      else if (arr !== null && arr !== undefined) vals = [arr];
+    } else if (typeof headers.get === "function") {
+      const v = headers.get("set-cookie");
+      if (v !== null && v !== undefined && v !== "") vals = [v];
+    }
+  } catch (e) {}
+  if (!vals.length) {
+    try {
+      const keys = Object.keys(headers);
+      for (let i = 0; i < keys.length; i++) {
+        if (String(keys[i]).toLowerCase() === "set-cookie") {
+          const v = headers[keys[i]];
+          if (Array.isArray(v)) vals = v;
+          else if (v !== undefined && v !== null && v !== "") vals = [v];
+        }
+      }
+    } catch (e) {}
+  }
+  const out = [];
+  vals.forEach(function (v) {
+    String(v).split(/,\s*(?=[A-Za-z0-9_.\-]+=)/).forEach(function (part) {
+      const line = part.trim();
+      if (line) out.push(line);
+    });
+  });
+  return out;
+}
+
+function pddParseSetCookie(line) {
+  const parts = String(line || "").split(";");
+  const nv = parts[0] || "";
+  const idx = nv.indexOf("=");
+  if (idx <= 0) return null;
+  const name = nv.slice(0, idx).trim();
+  const value = nv.slice(idx + 1).trim();
+  if (!name) return null;
+  const attrs = parts.slice(1).join(";");
+  const expired = /max-age\s*=\s*0(?:\D|$)/i.test(attrs) ||
+    /expires\s*=\s*thu,\s*01\s*jan\s*1970/i.test(attrs);
+  return { name: name, value: value, expired: expired };
+}
+
+// 打卡请求的响应里若带 Set-Cookie（登录 Cookie 续期），合并进 state 并同步本轮 st
+function pddAbsorbSetCookies(ctx, st, headers) {
+  const lines = pddSetCookieLines(headers);
+  if (!lines.length) return;
+  const fresh = pddLoad(ctx);
+  if (!fresh.cookies || typeof fresh.cookies !== "object") fresh.cookies = {};
+  let changed = false;
+  let tokenChanged = false;
+  lines.forEach(function (line) {
+    const c = pddParseSetCookie(line);
+    if (!c) return;
+    if (c.expired) {
+      if (c.name in fresh.cookies) {
+        delete fresh.cookies[c.name];
+        changed = true;
+      }
+      if (c.name === "PDDAccessToken" && fresh.token) {
+        delete fresh.token;
+        tokenChanged = true;
+        changed = true;
+      }
+    } else {
+      if (fresh.cookies[c.name] !== c.value) {
+        fresh.cookies[c.name] = c.value;
+        changed = true;
+      }
+      if (c.name === "PDDAccessToken" && fresh.token !== c.value) {
+        fresh.token = c.value;
+        tokenChanged = true;
+        changed = true;
+      }
+    }
+  });
+  if (!changed) return;
+  fresh.updatedAt = Date.now();
+  pddSave(ctx, fresh);
+  st.cookies = fresh.cookies;
+  if (fresh.token !== undefined) st.token = fresh.token;
+  else delete st.token;
+  if (tokenChanged) pddLog("响应 Set-Cookie 刷新了 PDDAccessToken");
+}
+
 async function pddPost(ctx, cfg, st, path, payload, deadline) {
   const remain = deadline - Date.now();
   if (remain < 1500) throw new Error("运行时间不足");
@@ -249,6 +343,7 @@ async function pddPost(ctx, cfg, st, path, payload, deadline) {
   try { raw = await resp.text(); } catch (e) { raw = ""; }
   let json = null;
   try { json = JSON.parse(raw); } catch (e) { json = null; }
+  try { pddAbsorbSetCookies(ctx, st, resp && resp.headers); } catch (e) {}
   return { status: resp && resp.status, json: json, body: raw };
 }
 

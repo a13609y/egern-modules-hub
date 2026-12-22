@@ -21,7 +21,13 @@ function headersOf(obj) {
   return {
     get(name) {
       const k = String(name).toLowerCase();
-      return k in map ? map[k] : null;
+      if (!(k in map)) return null;
+      return Array.isArray(map[k]) ? map[k].join(', ') : map[k];
+    },
+    getAll(name) {
+      const k = String(name).toLowerCase();
+      if (!(k in map)) return [];
+      return Array.isArray(map[k]) ? map[k] : [map[k]];
     },
     has(name) { return String(name).toLowerCase() in map; },
     forEach(fn) { Object.keys(map).forEach((k) => fn(map[k], k)); }
@@ -69,6 +75,18 @@ async function runCapture(state, req, env) {
   return { ret, state: m.storage.getJSON('pdd_qx_state_v1') || {}, notifications: m.notifications };
 }
 
+async function runResponseCapture(state, req, respHeaders, env) {
+  const m = makeCaptureCtx(state, env);
+  const ret = await capture({
+    env: m.ctx.env,
+    storage: m.storage,
+    notify: m.ctx.notify,
+    request: { method: 'GET', url: req.url, headers: req.headers || headersOf({}) },
+    response: { status: 200, headers: respHeaders }
+  });
+  return { ret, state: m.storage.getJSON('pdd_qx_state_v1') || {}, notifications: m.notifications };
+}
+
 function makeCheckinRig(state, env, responder, getResponder) {
   const calls = [];
   const notifications = [];
@@ -79,7 +97,7 @@ function makeCheckinRig(state, env, responder, getResponder) {
     const body = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
     return {
       status: r.status === undefined ? 200 : r.status,
-      headers: headersOf({}),
+      headers: headersOf(r.headers || {}),
       text: async () => body,
       json: async () => JSON.parse(body)
     };
@@ -838,6 +856,55 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   } finally {
     Date.now = realNow;
   }
+}
+
+{
+  // Cookie 保活：响应 Set-Cookie 合并回 state（PDDAccessToken 同步 token）
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/tandy_vase.html'
+  }, headersOf({
+    'set-cookie': [
+      'PDDAccessToken=tok-refreshed; Path=/; Max-Age=259200; HttpOnly',
+      'new_cookie=hello; Path=/'
+    ]
+  }));
+  check('capture v1.1.0: 响应 Set-Cookie 刷新 token', r.state.token === 'tok-refreshed' &&
+    r.state.cookies.PDDAccessToken === 'tok-refreshed', r.state);
+  check('capture v1.1.0: 响应 Set-Cookie 合并其它 Cookie', r.state.cookies.new_cookie === 'hello' &&
+    r.state.cookies.foo === 'bar', r.state.cookies);
+  check('capture v1.1.0: 响应刷新不弹通知', r.notifications.length === 0, r.notifications);
+}
+{
+  // Cookie 保活：Max-Age=0 删除对应 Cookie；api 域名只认 PDDAccessToken
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/x'
+  }, headersOf({ 'set-cookie': 'foo=; Path=/; Max-Age=0' }));
+  check('capture v1.1.0: 过期 Set-Cookie 删除旧 Cookie', !('foo' in r.state.cookies) &&
+    r.state.cookies.PDDAccessToken === 'tok-abc', r.state.cookies);
+  const r2 = await runResponseCapture({ cookies: {} }, {
+    url: 'https://api.pinduoduo.com/api/x'
+  }, headersOf({ 'set-cookie': ['api_x=1; Path=/', 'PDDAccessToken=tok-api; Path=/'] }));
+  check('capture v1.1.0: api 响应只认 PDDAccessToken', r2.state.cookies.api_x === undefined &&
+    r2.state.token === 'tok-api' && r2.state.cookies.PDDAccessToken === 'tok-api', r2.state);
+}
+{
+  // Cookie 保活：打卡接口响应刷新 token 后，同一轮后续请求用新 token
+  const rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
+    if (/bybt_point\/index/.test(url) && idx === 0) {
+      return {
+        body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 0 }] }, point: 10 } },
+        headers: { 'set-cookie': ['PDDAccessToken=tok-resp-refreshed; Path=/; Max-Age=259200', 'foo=; Path=/; Max-Age=0'] }
+      };
+    }
+    if (/manual_sign/.test(url)) return { body: { result: { toast: '打卡成功' } } };
+    return { body: { result: { signIn: { sevenSignItemList: [{ todayItem: true, status: 1 }] }, point: 11 } } };
+  });
+  await checkin(rig.ctx);
+  const signCookie = rig.calls[1].opts.headers.Cookie;
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin v1.2.0: 响应 Set-Cookie 刷新后同轮用新 token', /PDDAccessToken=tok-resp-refreshed/.test(signCookie) &&
+    st.token === 'tok-resp-refreshed' && st.cookies.PDDAccessToken === 'tok-resp-refreshed', { signCookie, token: st.token });
+  check('checkin v1.2.0: 响应过期 Cookie 从 state 删除', !('foo' in st.cookies), st.cookies);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
