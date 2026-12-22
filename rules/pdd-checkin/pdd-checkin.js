@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.2.0
+@version 1.2.1
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 v1.1.0：同步上游 pdddk.js v1.2.0，新增「消费券点亮」（点亮任务：查状态 → 开始浏览任务 → 等待 → 完成任务 → 复查进度）。
@@ -22,6 +22,11 @@ v1.1.3（切账号复审）：
 v1.2.0（Cookie 保活）：
   - 打卡 / 点亮接口响应里的 Set-Cookie 会合并回 state（PDDAccessToken 变化时同步更新 token），
     服务端若在响应里续期登录 Cookie，cron 自己就能把 CK 续上，不用等打开 App 抓包。
+v1.2.1（响应复审）：
+  - 吸收响应 Set-Cookie 前要求 fresh state 的 uid 与本轮 st.uid 一致（token 也未被抓包改名），否则整份跳过；
+  - Set-Cookie 的 pdd_user_id / pdd_user_uin 同步回 st.uid / st.uin；
+  - 过期判定补全（空值 / Max-Age<=0 / Expires 过去时间），token 只删不设空；
+  - GET 活动页刷新 encrypt 的响应也吸收 Set-Cookie。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
 调拼多多百亿补贴会员页打卡接口：
   POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
@@ -258,8 +263,17 @@ function pddParseSetCookie(line) {
   const value = nv.slice(idx + 1).trim();
   if (!name) return null;
   const attrs = parts.slice(1).join(";");
-  const expired = /max-age\s*=\s*0(?:\D|$)/i.test(attrs) ||
-    /expires\s*=\s*thu,\s*01\s*jan\s*1970/i.test(attrs);
+  let expired = false;
+  if (value === "") expired = true;
+  const ma = attrs.match(/max-age\s*=\s*(-?\d+)/i);
+  if (ma && Number(ma[1]) <= 0) expired = true;
+  if (!expired) {
+    const em = attrs.match(/expires\s*=\s*([^;]+)/i);
+    if (em) {
+      const t = Date.parse(em[1].trim());
+      if (!isNaN(t) && t <= Date.now()) expired = true;
+    }
+  }
   return { name: name, value: value, expired: expired };
 }
 
@@ -268,6 +282,15 @@ function pddAbsorbSetCookies(ctx, st, headers) {
   const lines = pddSetCookieLines(headers);
   if (!lines.length) return;
   const fresh = pddLoad(ctx);
+  // 运行期间切了账号 / token 已被抓包更新 → 不要拿旧账号的响应覆盖新 state
+  if ((fresh.uid || "") !== (st.uid || "")) {
+    pddLog("响应 Set-Cookie 账号归属不一致，跳过吸收");
+    return;
+  }
+  if (st.token && fresh.token && st.token !== fresh.token) {
+    pddLog("响应 Set-Cookie 期间 token 已被更新，跳过吸收");
+    return;
+  }
   if (!fresh.cookies || typeof fresh.cookies !== "object") fresh.cookies = {};
   let changed = false;
   let tokenChanged = false;
@@ -284,6 +307,14 @@ function pddAbsorbSetCookies(ctx, st, headers) {
         tokenChanged = true;
         changed = true;
       }
+      if (c.name === "pdd_user_id" && fresh.uid) {
+        delete fresh.uid;
+        changed = true;
+      }
+      if (c.name === "pdd_user_uin" && fresh.uin) {
+        delete fresh.uin;
+        changed = true;
+      }
     } else {
       if (fresh.cookies[c.name] !== c.value) {
         fresh.cookies[c.name] = c.value;
@@ -294,6 +325,14 @@ function pddAbsorbSetCookies(ctx, st, headers) {
         tokenChanged = true;
         changed = true;
       }
+      if (c.name === "pdd_user_id" && c.value !== "0" && fresh.uid !== c.value) {
+        fresh.uid = c.value;
+        changed = true;
+      }
+      if (c.name === "pdd_user_uin" && fresh.uin !== c.value) {
+        fresh.uin = c.value;
+        changed = true;
+      }
     }
   });
   if (!changed) return;
@@ -302,6 +341,10 @@ function pddAbsorbSetCookies(ctx, st, headers) {
   st.cookies = fresh.cookies;
   if (fresh.token !== undefined) st.token = fresh.token;
   else delete st.token;
+  if (fresh.uid !== undefined) st.uid = fresh.uid;
+  else delete st.uid;
+  if (fresh.uin !== undefined) st.uin = fresh.uin;
+  else delete st.uin;
   if (tokenChanged) pddLog("响应 Set-Cookie 刷新了 PDDAccessToken");
 }
 
@@ -648,6 +691,7 @@ async function pddFetchPage(ctx, cfg, st, url, deadline) {
   }
   let body = "";
   try { body = await resp.text(); } catch (e) { body = ""; }
+  try { pddAbsorbSetCookies(ctx, st, resp && resp.headers); } catch (e) {}
   return { status: resp && resp.status, body: body };
 }
 

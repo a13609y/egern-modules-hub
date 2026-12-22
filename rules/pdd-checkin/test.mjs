@@ -772,7 +772,7 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
     throw new Error('unexpected ' + url);
   }, async () => {
     getCount++;
-    return { body: 'xx "encrypt_access_from":"NEWENC" yy' };
+    return { body: 'xx "encrypt_access_from":"NEWENC" yy', headers: { 'set-cookie': 'cookie_from_get=1; Path=/' } };
   });
   await checkin(rig.ctx);
   const starts = rig.calls.filter((c) => /light-up\/start_task/.test(c.url));
@@ -781,6 +781,8 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
     JSON.parse(starts[1].opts.body).encrypt_access_from === 'NEWENC', { getCount, starts: starts.map((c) => c.opts.body) });
   const succ = rig.notifications.find((n) => n.subtitle === '消费券点亮成功');
   check('checkin v1.1.2: 重试成功后点亮通知', !!succ && /点亮进度：2\/3/.test(succ.body), rig.notifications);
+  check('checkin v1.2.1: GET 活动页响应 Set-Cookie 也被吸收', rig.storage.getJSON('pdd_qx_state_v1').cookies.cookie_from_get === '1',
+    rig.storage.getJSON('pdd_qx_state_v1').cookies);
 }
 
 {
@@ -861,7 +863,7 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
 {
   // Cookie 保活：响应 Set-Cookie 合并回 state（PDDAccessToken 同步 token）
   const r = await runResponseCapture(BASE_STATE, {
-    url: 'https://m.pinduoduo.net/tandy_vase.html'
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=123456'
   }, headersOf({
     'set-cookie': [
       'PDDAccessToken=tok-refreshed; Path=/; Max-Age=259200; HttpOnly',
@@ -877,7 +879,7 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
 {
   // Cookie 保活：Max-Age=0 删除对应 Cookie；api 域名只认 PDDAccessToken
   const r = await runResponseCapture(BASE_STATE, {
-    url: 'https://m.pinduoduo.net/x'
+    url: 'https://m.pinduoduo.net/x?pdduid=123456'
   }, headersOf({ 'set-cookie': 'foo=; Path=/; Max-Age=0' }));
   check('capture v1.1.0: 过期 Set-Cookie 删除旧 Cookie', !('foo' in r.state.cookies) &&
     r.state.cookies.PDDAccessToken === 'tok-abc', r.state.cookies);
@@ -905,6 +907,76 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   check('checkin v1.2.0: 响应 Set-Cookie 刷新后同轮用新 token', /PDDAccessToken=tok-resp-refreshed/.test(signCookie) &&
     st.token === 'tok-resp-refreshed' && st.cookies.PDDAccessToken === 'tok-resp-refreshed', { signCookie, token: st.token });
   check('checkin v1.2.0: 响应过期 Cookie 从 state 删除', !('foo' in st.cookies), st.cookies);
+}
+
+{
+  // 响应复审：异账号响应 Set-Cookie 不吸收（url pdduid / Cookie uid 任一不同）
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/x?pdduid=999999'
+  }, headersOf({ 'set-cookie': 'PDDAccessToken=other-tok; Path=/; Max-Age=259200' }));
+  check('capture v1.1.1: 异账号 URL pdduid 响应不吸收', r.state.token === 'tok-abc' &&
+    r.state.cookies.PDDAccessToken === 'tok-abc', r.state);
+  const r2 = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/x',
+    headers: headersOf({ cookie: 'pdd_user_id=999999; PDDAccessToken=tok-abc' })
+  }, headersOf({ 'set-cookie': 'PDDAccessToken=other-tok; Path=/' }));
+  check('capture v1.1.1: 异账号 Cookie uid 响应不吸收', r2.state.token === 'tok-abc' &&
+    r2.state.cookies.PDDAccessToken === 'tok-abc', r2.state);
+  const r3 = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/x',
+    headers: headersOf({ cookie: 'pdd_user_id=123456' })
+  }, headersOf({ 'set-cookie': 'pdd_user_uin=uin-new; Path=/; Max-Age=86400' }));
+  check('capture v1.1.1: 同账号 Cookie uid 可吸收并同步 uin', r3.state.uin === 'uin-new' &&
+    r3.state.cookies.pdd_user_uin === 'uin-new', r3.state);
+}
+{
+  // 响应复审：空值 / 负 Max-Age / 任意过去 Expires 都按删除；过期 token 只删不设空
+  const st = { ...BASE_STATE, cookies: { foo: 'bar', bar: 'x', PDDAccessToken: 'tok-abc' } };
+  const r = await runResponseCapture(st, {
+    url: 'https://m.pinduoduo.net/x?pdduid=123456'
+  }, headersOf({
+    'set-cookie': [
+      'PDDAccessToken=; Expires=Wed, 21 Oct 2015 07:28:00 GMT',
+      'foo=; Max-Age=-1',
+      'bar=; Path=/',
+      'keep=ok; Expires=Wed, 21 Oct 2099 07:28:00 GMT'
+    ]
+  }));
+  check('capture v1.1.1: 空值/负 Max-Age/过去 Expires 都删除 Cookie',
+    !('foo' in r.state.cookies) && !('bar' in r.state.cookies) && r.state.cookies.keep === 'ok', r.state.cookies);
+  check('capture v1.1.1: 过期删除 PDDAccessToken 不会设成空串', !('token' in r.state) &&
+    !('PDDAccessToken' in r.state.cookies), r.state);
+}
+{
+  // 响应复审：运行期间切了账号，旧账号响应的 Set-Cookie 不污染新 state
+  let rig;
+  rig = makeCheckinRig(BASE_STATE, {}, async (url, opts, idx) => {
+    if (idx === 0) {
+      const cur = rig.storage.getJSON('pdd_qx_state_v1');
+      cur.uid = '999999';
+      rig.storage.setJSON('pdd_qx_state_v1', cur);
+      return {
+        body: SIGNED_INDEX,
+        headers: { 'set-cookie': 'PDDAccessToken=tok-old-account; Path=/' }
+      };
+    }
+    throw new Error('unexpected ' + url);
+  });
+  await checkin(rig.ctx);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin v1.2.1: 运行期间切账号后不吸收旧账号响应', st.uid === '999999' &&
+    st.token === 'tok-abc' && st.cookies.PDDAccessToken === 'tok-abc', st);
+}
+{
+  // 响应复审：打卡接口响应过期删除 token/foo（空值/过去日期）→ 删除而不是设空
+  const rig = makeCheckinRig(BASE_STATE, {}, async () => ({
+    body: SIGNED_INDEX,
+    headers: { 'set-cookie': ['PDDAccessToken=; Expires=Wed, 21 Oct 2015 07:28:00 GMT', 'foo=; Max-Age=-3'] }
+  }));
+  await checkin(rig.ctx);
+  const st = rig.storage.getJSON('pdd_qx_state_v1');
+  check('checkin v1.2.1: 过期 token 从 state 删除且不为空串', !('token' in st) &&
+    !('PDDAccessToken' in st.cookies) && !('foo' in st.cookies), st);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

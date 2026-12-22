@@ -68,7 +68,7 @@ modules:
   ```
 
   从请求里合并保存：Cookie、`accesstoken` 请求头 / Cookie 里的 `PDDAccessToken`、`pdduid`（url 参数或 Cookie 的 `pdd_user_id`）、`pdd_user_uin`、`anti-token`（长度 ≥ 20 才收）、非 api 域名的手机 `User-Agent`、打卡页 `Referer`，以及上游 v1.2.0 新增的：`ETag`（请求头或 Cookie）、`access_from`（url 参数）、点亮活动页 `bsPageUrl`（`brand_activity_subsidy.html` 且带 `home_rec_goods`）、消费券页 `lightEncrypt` / `lightAccessFrom`（`xbrand_special_sale` 页面的 `encrypt_access_from` / `access_from`）与 `lightPageSeenAt`。全部存在 `ctx.storage` 的 `pdd_qx_state_v1`（JSON）。
-  **Cookie 保活**：同脚本的 `http_response` 会读取拼多多响应的 `Set-Cookie`，把新值合并回 `cookies`（`PDDAccessToken` 变化时同步更新 `token`；`Max-Age=0` / 过期删除会删掉对应 Cookie）；`api.pinduoduo.com` 的响应只认 `PDDAccessToken`，其它 Cookie 不混进网页 Cookie 罐。定时打卡（`pdd-checkin.js`）每次请求的响应头也会做同样处理，如果拼多多在打卡接口响应里续期登录 Cookie，cron 自己就能续上。`api.pinduoduo.com` 的请求 Cookie 不再合并进状态（打卡只读 `cookies`，`apiCookies` 已废弃；旧状态里的 `apiCookies` 会在下次抓包时清掉）。切换账号判定要有佐证：Cookie 的 `pdd_user_id` 变了，或 url 的 `pdduid` 变了且带新的 `accesstoken`（Cookie 里没有相反的 uid）；确认切号后会清空旧账号的 token / Cookie / uin / anti-token / 活动入口 / 上次打卡状态，再按本次请求重建（没有 accesstoken 头时也会从 Cookie 里的新 `PDDAccessToken` 补 token），避免新旧账号凭证混用；仅 url 带别人的 `pdduid`（分享/助力链接）不会误清。
+  **Cookie 保活**：同脚本的 `http_response` 会读取拼多多响应的 `Set-Cookie`，把新值合并回 `cookies`（`PDDAccessToken` 变化时同步更新 `token`，`pdd_user_id` / `pdd_user_uin` 同步回 `uid` / `uin`；空值 / `Max-Age<=0` / `Expires` 过去时间都按删除处理，token 只删不设空）；`api.pinduoduo.com` 的响应只认 `PDDAccessToken`，其它 Cookie 不混进网页 Cookie 罐。吸收前会校验账号归属：请求 url 的 `pdduid` 或 Cookie 的 `pdd_user_id` 要和当前 `uid` 一致（没有 uid 时用 `accesstoken` 对当前 token），不一致整份跳过，避免旧账号延迟响应/分享页响应覆盖当前账号 token。定时打卡（`pdd-checkin.js`）每次请求的响应头也会做同样处理（要求状态里的 uid 未被切换、token 未被抓包期间更新，否则跳过），GET 活动页刷新 `encrypt_access_from` 的响应也会吸收；如果拼多多在打卡接口响应里续期登录 Cookie，cron 自己就能续上。`api.pinduoduo.com` 的请求 Cookie 不再合并进状态（打卡只读 `cookies`，`apiCookies` 已废弃；旧状态里的 `apiCookies` 会在下次抓包时清掉）。切换账号判定要有佐证：Cookie 的 `pdd_user_id` 变了，或 url 的 `pdduid` 变了且带新的 `accesstoken`（Cookie 里没有相反的 uid）；确认切号后会清空旧账号的 token / Cookie / uin / anti-token / 活动入口 / 上次打卡状态，再按本次请求重建（没有 accesstoken 头时也会从 Cookie 里的新 `PDDAccessToken` 补 token），避免新旧账号凭证混用；仅 url 带别人的 `pdduid`（分享/助力链接）不会误清。
 - **定时打卡**（`pdd-checkin.js`，`schedule`）：
   1. 无 CK / CK 不完整 → 通知提醒去打开打卡页。
   2. `POST /brand-burberry/bybt_point/index` 查状态（`access_from=home`、`isPostRisk=true`）。
@@ -94,6 +94,7 @@ modules:
 - 点亮会占任务时间（最多等待 `LIGHT_MAX_WAIT` 秒 + 请求重试）：默认 `RUN_TIMEOUT` 已从 120 提到 180；如果改小 `RUN_TIMEOUT`，脚本会按剩余预算缩短等待甚至跳过点亮。
 - 凭证时效：Cookie 在请求侧仍是合并（只增不减，除非响应 `Set-Cookie` 明确删除或切换账号整份清空）；`antiToken` / `ETag` 没有保存时间戳也没有过期策略——这些是上游原样保留，缺少可靠的拼多多侧有效期数据，暂不瞎猜；`lightEncrypt` 增加了 `start_task` 失败后刷新重试一次，但整体仍依赖抓包/活动页刷新。
 - **Cookie 3 天到期**：保活依赖拼多多服务端在响应里通过 `Set-Cookie` 续期。如果服务端不在打卡/点亮接口的响应里续期，只有打开拼多多 App / 打卡页时的请求响应才会把新 Cookie 抓回来——超过 3 天完全没打开过拼多多的话 CK 仍可能失效，需要重进一次打卡页。这一点还没真机验证（需要跑到第 3-4 天看通知）。
+- 响应钩子匹配三个域名的所有响应（只看响应头、不读 body）；带 `Set-Cookie` 且值有变化时会整份写回 state。并发响应之间没有原子 CAS，极端情况下后写的同账号响应可能覆盖先写的值（通常是同一个账号的新值，风险低；切账号/换 token 已有归属校验兜底）。
 - 日志已去掉 uid 明文和响应 body 截断，只记 uid 掩码与 body 长度；`lightPageSeenAt` 仍按上游记录但当前只写不读；`accessFrom` 仍会被任意页面的 `access_from` 参数覆盖（上游原样）。
 - 21（点亮中）/ 25（点亮失败）等不可点亮状态在 `NOTIFY_LIGHT` 开启时每次 cron 触发都会通知；如果设了补跑 cron，同一天可能收到多次同类提示。
 - 需要 MITM 才能读到 HTTPS 请求头；模块本身不写分流规则（不干扰你的策略 / DNS）。

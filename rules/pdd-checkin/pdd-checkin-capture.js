@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.0
+@version 1.1.1
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -35,6 +35,11 @@
   - 同一脚本同时处理 http_request 与 http_response：响应里的 Set-Cookie 会合并回 state
     （PDDAccessToken 变化时同步 st.token）；Max-Age=0 / 过期删除也会删掉对应 Cookie，
     用于接住拼多多服务端刷新/延长登录 Cookie（3 天到期问题的保活补充）。
+@version 1.1.1（响应复审）：
+  - 响应 Set-Cookie 吸收前先校验请求归属（请求 Cookie / url 的 uid 与当前 uid 一致，或 accesstoken 一致），
+    不一致整份跳过，避免旧账号延迟响应 / 分享页响应覆盖当前账号 token；
+  - Set-Cookie 里的 pdd_user_id / pdd_user_uin 同步回 st.uid / st.uin，不再只存 cookies 副本；
+  - 过期判定补全：空值、Max-Age<=0、Expires 任意过去时间都按删除处理。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -162,8 +167,17 @@ function pddParseSetCookie(line) {
   const value = nv.slice(idx + 1).trim();
   if (!name) return null;
   const attrs = parts.slice(1).join(";");
-  const expired = /max-age\s*=\s*0(?:\D|$)/i.test(attrs) ||
-    /expires\s*=\s*thu,\s*01\s*jan\s*1970/i.test(attrs);
+  let expired = false;
+  if (value === "") expired = true;
+  const ma = attrs.match(/max-age\s*=\s*(-?\d+)/i);
+  if (ma && Number(ma[1]) <= 0) expired = true;
+  if (!expired) {
+    const em = attrs.match(/expires\s*=\s*([^;]+)/i);
+    if (em) {
+      const t = Date.parse(em[1].trim());
+      if (!isNaN(t) && t <= Date.now()) expired = true;
+    }
+  }
   return { name: name, value: value, expired: expired };
 }
 
@@ -382,6 +396,24 @@ function pddCaptureRequest(ctx, req) {
   }
 }
 
+function pddResponseBelongsToState(st, req) {
+  if (!st.uid && !st.token) return true;
+  const reqUrl = String((req && req.url) || "");
+  const reqHeaders = (req && req.headers) || {};
+  const reqCookie = pddParseCookie(pddHeader(reqHeaders, "cookie"));
+  const uidMatch = reqUrl.match(/[?&]pdduid=(\d+)/);
+  const reqUid = (uidMatch && uidMatch[1] !== "0" ? uidMatch[1] : "") ||
+    (reqCookie.pdd_user_id && reqCookie.pdd_user_id !== "0" ? reqCookie.pdd_user_id : "");
+  const reqToken = pddHeader(reqHeaders, "accesstoken").trim() || reqCookie.PDDAccessToken || "";
+  if (st.uid) {
+    if (reqUid) return reqUid === st.uid;
+    if (reqToken && st.token) return reqToken === st.token;
+    return false;
+  }
+  if (st.token && reqToken) return reqToken === st.token;
+  return true;
+}
+
 function pddCaptureResponse(ctx, req, resp) {
   const url = String((req && req.url) || "");
   const headers = (resp && resp.headers) || {};
@@ -389,6 +421,10 @@ function pddCaptureResponse(ctx, req, resp) {
   if (!lines.length) return;
   const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
   const st = pddLoad(ctx);
+  if (!pddResponseBelongsToState(st, req)) {
+    pddLog("响应 Set-Cookie 账号归属不一致，跳过吸收");
+    return;
+  }
   if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
   let changed = false;
   let tokenChanged = false;
@@ -407,6 +443,14 @@ function pddCaptureResponse(ctx, req, resp) {
         tokenChanged = true;
         changed = true;
       }
+      if (c.name === "pdd_user_id" && st.uid) {
+        delete st.uid;
+        changed = true;
+      }
+      if (c.name === "pdd_user_uin" && st.uin) {
+        delete st.uin;
+        changed = true;
+      }
     } else {
       if (st.cookies[c.name] !== c.value) {
         st.cookies[c.name] = c.value;
@@ -415,6 +459,14 @@ function pddCaptureResponse(ctx, req, resp) {
       if (c.name === "PDDAccessToken" && st.token !== c.value) {
         st.token = c.value;
         tokenChanged = true;
+        changed = true;
+      }
+      if (c.name === "pdd_user_id" && c.value !== "0" && st.uid !== c.value) {
+        st.uid = c.value;
+        changed = true;
+      }
+      if (c.name === "pdd_user_uin" && st.uin !== c.value) {
+        st.uin = c.value;
         changed = true;
       }
     }

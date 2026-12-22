@@ -115,7 +115,7 @@ scriptings:
   - http_request:
       name: "拼多多 CK 捕获"
       match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.1"
       timeout: 10
       env:
         PDD_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
@@ -124,14 +124,14 @@ scriptings:
   - http_response:
       name: "拼多多 Cookie 刷新捕获"
       match: "^https://(m[.]pinduoduo[.]net/|api[.]pinduoduo[.]com/api/|mobile[.]yangkeduo[.]com/)"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin-capture.js?v=1.1.1"
       timeout: 10
       disabled: {{{CAPTURE_DISABLED}}}
 
   - schedule:
       name: "拼多多自动打卡"
       cron: "{{{CRON}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.2.0"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.js?v=1.2.1"
       timeout: 600
       env:
         PDD_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
