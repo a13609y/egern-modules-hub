@@ -990,7 +990,7 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   }, headersOf({ 'set-cookie': ['PDDAccessToken=notification-token; Path=/', 'notice_cookie=1; Path=/'] }));
   check('capture v1.1.2: 通知页无 accesstoken 不覆盖 token', r.state.token === 'tok-abc' &&
     r.state.cookies.PDDAccessToken === 'tok-abc', r.state);
-  check('capture v1.1.2: 通知页普通 Cookie 仍可合并', r.state.cookies.notice_cookie === '1', r.state.cookies);
+  check('capture v1.1.3: 通知页 Cookie 整份不吸收', r.state.cookies.notice_cookie === undefined, r.state.cookies);
 }
 {
   // 带当前 accesstoken 的接口响应仍能刷新 token（保活主路径）
@@ -1000,6 +1000,29 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   }, headersOf({ 'set-cookie': 'PDDAccessToken=tok-from-api; Path=/; Max-Age=259200' }));
   check('capture v1.1.2: 带 accesstoken 的接口响应仍能刷新 token', r.state.token === 'tok-from-api' &&
     r.state.cookies.PDDAccessToken === 'tok-from-api', r.state);
+}
+
+{
+  // 消息/通知接口（如 api.pinduoduo.com/api/rainbow/message/sync）不参与抓包
+  const r = await runCapture(BASE_STATE, {
+    url: 'https://api.pinduoduo.com/api/rainbow/message/sync',
+    headers: headersOf({
+      cookie: 'pdd_user_id=123456; PDDAccessToken=notice-token',
+      accesstoken: 'notice-token',
+      'anti-token': 'anti-notice-0123456789abcdef'
+    })
+  });
+  check('capture v1.1.3: 消息接口请求不写 state', r.state.token === 'tok-abc' &&
+    r.state.cookies.PDDAccessToken === 'tok-abc' && r.state.antiToken === BASE_STATE.antiToken, r.state);
+  check('capture v1.1.3: 消息接口请求不通知', r.notifications.length === 0, r.notifications);
+}
+{
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://api.pinduoduo.com/api/rainbow/message/sync',
+    headers: headersOf({ accesstoken: 'tok-abc' })
+  }, headersOf({ 'set-cookie': ['PDDAccessToken=notice-token; Path=/', 'notice_cookie=1; Path=/'] }));
+  check('capture v1.1.3: 消息接口响应 Set-Cookie 不吸收', r.state.token === 'tok-abc' &&
+    r.state.cookies.PDDAccessToken === 'tok-abc' && r.state.cookies.notice_cookie === undefined, r.state);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.2
+@version 1.1.3
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -44,6 +44,9 @@
   - 响应里的 PDDAccessToken / pdd_user_id / pdd_user_uin 只有在「请求带 accesstoken 头且等于当前 token」
     或本地还没 token（首次建立）时才接受；通知/落地页这种只有 Cookie、没有 accesstoken 头的响应，
     只合并普通 Cookie，不再覆盖能用于点亮的登录凭证。
+@version 1.1.3（消息/通知接口隔离）：
+  - `/api/.../message/`（如 api.pinduoduo.com/api/rainbow/message/sync）和 notification/notify 路径
+    不参与抓包：请求头不写 state、响应 Set-Cookie 也不吸收，避免消息/通知 Cookie 污染可用于点亮的 CK。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -240,8 +243,19 @@ function pddSave(ctx, state) {
   }
 }
 
+function pddIsMessagePath(url) {
+  const s = String(url || "");
+  return /\/api\/(?:[^/?#]+\/)*message\//i.test(s) ||
+    /\/notification(?:s)?\//i.test(s) ||
+    /\/notify\//i.test(s);
+}
+
 function pddCaptureRequest(ctx, req) {
   const url = String((req && req.url) || "");
+  if (pddIsMessagePath(url)) {
+    pddLog("跳过消息/通知接口抓包：" + url.split("?")[0]);
+    return;
+  }
   const headers = (req && req.headers) || {};
   const st = pddLoad(ctx);
   const isApiHost = /^https?:\/\/api\.pinduoduo\.com\//i.test(url);
@@ -420,6 +434,7 @@ function pddResponseBelongsToState(st, req) {
 
 function pddCaptureResponse(ctx, req, resp) {
   const url = String((req && req.url) || "");
+  if (pddIsMessagePath(url)) return;
   const headers = (resp && resp.headers) || {};
   const lines = pddSetCookieLines(headers);
   if (!lines.length) return;
