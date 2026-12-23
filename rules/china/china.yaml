@@ -2,8 +2,8 @@
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 口径：中国大陆；v2fly 标 @!cn 的海外站（felix 同名的也剔除）不进直连
-# 后缀 108175 / 精确 6 / 关键词 0 / 正则 3
-# IPv4 4111 段 / IPv6 1310 段
+# 后缀 108128 / 精确 6 / 关键词 0 / 正则 3
+# IPv4 4111 段 / IPv6 1293 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
 no_resolve: true
@@ -536,7 +536,6 @@ domain_suffix_set:
   - 0577-it.com
   - 0577365.net
   - 0577cnw.com
-  - 0577gyy.com
   - 0577home.net
   - 0577hr.com
   - 0577job.com
@@ -2203,7 +2202,6 @@ domain_suffix_set:
   - 191game.com
   - 192ly.com
   - 192sm.com
-  - 1934xjzy.com
   - 1937china.com
   - 1937cn.com
   - 1937nanjing.org
@@ -2236,7 +2234,6 @@ domain_suffix_set:
   - 198game.com
   - 198game.net
   - 1990i.com
-  - 199238.vip
   - 199508.com
   - 199604.com
   - 1997sty.com
@@ -2360,7 +2357,6 @@ domain_suffix_set:
   - 1mushroom.com
   - 1mutian.com
   - 1mxian.com
-  - 1n1v97c96h.com
   - 1nami.com
   - 1nfinite.ai
   - 1nmob.com
@@ -2551,7 +2547,6 @@ domain_suffix_set:
   - 21cake.com
   - 21cccc.com
   - 21ccnn.com
-  - 21cd.com
   - 21cloudbox.com
   - 21cn.com
   - 21cn.net
@@ -2829,7 +2824,6 @@ domain_suffix_set:
   - 25mao.com
   - 25nc.com
   - 25pp.com
-  - 25q7ekcc67.com
   - 25rk.com
   - 25tmw.com
   - 25un.com
@@ -3035,7 +3029,6 @@ domain_suffix_set:
   - 2tt.net
   - 2tubaobao.xyz
   - 2tx.com
-  - 2umj.com
   - 2v8d.com
   - 2v9t3xf9z2.com
   - 2w.com
@@ -5052,7 +5045,6 @@ domain_suffix_set:
   - 51yes.com
   - 51yey.com
   - 51yhdai.com
-  - 51yhzp.com
   - 51yidun.com
   - 51yilu.com
   - 51yip.com
@@ -5576,7 +5568,6 @@ domain_suffix_set:
   - 56360.com
   - 564.cc
   - 5648.cc
-  - 56506666.com
   - 5654.com
   - 565882.com
   - 56597.vip
@@ -6470,7 +6461,6 @@ domain_suffix_set:
   - 6diy.com
   - 6ds.me
   - 6dsdcms.com
-  - 6du.in
   - 6duoyu.com
   - 6eat.com
   - 6edigital.com
@@ -9292,7 +9282,6 @@ domain_suffix_set:
   - ahgssh.com
   - ahguangbo.com
   - ahgyrn.com
-  - ahgzedu.com
   - ahhaige.com
   - ahhanmi.com
   - ahhaoze.com
@@ -9494,7 +9483,6 @@ domain_suffix_set:
   - aibaoxian.com
   - aibase.com
   - aibeike.com
-  - aibiaomei.com
   - aibiaow.com
   - aibilun.com
   - aibo123.com
@@ -9997,6 +9985,7 @@ domain_suffix_set:
   - aixuejun.com
   - aixuekku.com
   - aixuetang.com
+  - aixuex8.com
   - aixuexi.com
   - aixyy.com
   - aixzu.com
@@ -11261,7 +11250,6 @@ domain_suffix_set:
   - apichina.com
   - apicloud.com
   - apicx.asia
-  - apifabric.net
   - apifox.com
   - apifoxmock.com
   - apigateway.info
@@ -11834,7 +11822,6 @@ domain_suffix_set:
   - atcc360.com
   - atchip.com
   - atcloudbox.com
-  - atcontainer.com
   - atcpu.com
   - atengyun.com
   - aterminal.net
@@ -13166,7 +13153,6 @@ domain_suffix_set:
   - baoshuo.ren
   - baoshuo.xyz
   - baosight.com
-  - baosiwushidhex.work
   - baosteel.com
   - baosteel.info
   - baosteelpackaging.com
@@ -13447,7 +13433,6 @@ domain_suffix_set:
   - bcisz.org
   - bcitb.com
   - bcjkcloud.com
-  - bclcraft.com
   - bcmcdn.com
   - bcmonomial.xyz
   - bcn.cc
@@ -15129,7 +15114,6 @@ domain_suffix_set:
   - bjpcyd.com
   - bjpfh.com
   - bjpifu.com
-  - bjpinweixuan.com
   - bjpmhyxh.com
   - bjpowernode.com
   - bjppa.com
@@ -15974,7 +15958,6 @@ domain_suffix_set:
   - boway.com
   - boweifeng.com
   - bowenkj.com
-  - bowerp.com
   - bowok.com
   - bowu66.com
   - box-anchor.com
@@ -16196,7 +16179,6 @@ domain_suffix_set:
   - bsh-tech.com
   - bsh.com
   - bshare.com
-  - bshark.com
   - bshgem.com
   - bshmzx.com
   - bshsrl.com
@@ -16888,7 +16870,6 @@ domain_suffix_set:
   - c4ys.com
   - c4yx.com
   - c50forum.com
-  - c54sauo3y85m2g.com
   - c5b6bpoq7q.world
   - c5game.com
   - c5iot.com
@@ -16929,7 +16910,6 @@ domain_suffix_set:
   - ca168.com
   - ca315.com
   - ca39.com
-  - ca9ce6rv872ce1.com
   - caa86.org
   - caaa-spacechina.com
   - caaad.com
@@ -19042,7 +19022,6 @@ domain_suffix_set:
   - chaping.tv
   - chappell1811.com
   - char123.com
-  - charcaius.com
   - charge-mobile.com
   - chargedot.com
   - chargerlink.com
@@ -30388,7 +30367,6 @@ domain_suffix_set:
   - eleme.io
   - elemecdn.com
   - element3ds.com
-  - elementaw.com
   - elementfresh.com
   - elenet.me
   - elephant-base.com
@@ -30605,7 +30583,6 @@ domain_suffix_set:
   - engz.net
   - enianteam.com
   - enicn.com
-  - eniu.com
   - enjerr.com
   - enjlink.com
   - enjoy.link
@@ -30661,6 +30638,7 @@ domain_suffix_set:
   - ens4.com
   - enshide.com
   - enshijob.com
+  - enshiparking.com
   - ensignworld.com
   - enstylement.com
   - ent001.com
@@ -31137,7 +31115,6 @@ domain_suffix_set:
   - europewatch.com
   - europewatch.com.hk
   - eursell.com
-  - eusercenter.com
   - eusoftbank.com
   - euwan.com
   - euzw.net
@@ -31164,7 +31141,6 @@ domain_suffix_set:
   - evefashion.com
   - evening.me
   - event-lightning.com
-  - eventown.com
   - events.pub
   - ever9527.com
   - everbox.net
@@ -31230,7 +31206,6 @@ domain_suffix_set:
   - ew80.com
   - ew80.net
   - ew80yun.com
-  - ew9z.com
   - ewang.com
   - ewaninfo.com
   - ewarecomputer.com
@@ -38096,7 +38071,6 @@ domain_suffix_set:
   - gxbaidutg.com
   - gxbaikuang.com
   - gxbakj.com
-  - gxbaozhiyue.com
   - gxbasic.com
   - gxbbwsw.com
   - gxbbwyl.com
@@ -39599,7 +39573,6 @@ domain_suffix_set:
   - gxzhenghua.com
   - gxzhenhang.com
   - gxzhgz.com
-  - gxzhicui.com
   - gxzhihui.com
   - gxzhisai.com
   - gxzhiyuanxing.com
@@ -42740,6 +42713,7 @@ domain_suffix_set:
   - hfhuamei.com
   - hfi-health.com
   - hfish.net
+  - hfjiyuan.com
   - hfjnxh.com
   - hfjscn.com
   - hfjsj.com
@@ -46174,7 +46148,6 @@ domain_suffix_set:
   - huyanbao.com
   - huyanjie.com
   - huyaos.com
-  - huyaruanwen.com
   - huyatvns.com
   - huyayue.com
   - huyn.com
@@ -50832,7 +50805,6 @@ domain_suffix_set:
   - jiangidea.com
   - jiangjizhong.com
   - jianglinminingindustry.com
-  - jiangmama.net
   - jiangmike.com
   - jiangmin.com
   - jiangnan-group.com
@@ -51636,7 +51608,6 @@ domain_suffix_set:
   - jinianri.com
   - jining.com
   - jiningcoal.com
-  - jiniu.work
   - jiniutech.com
   - jinjia.com
   - jinjiang-group.com
@@ -57275,6 +57246,7 @@ domain_suffix_set:
   - lattecake.com
   - lattefinance.com
   - lattice.vip
+  - lattoflex-cn.com
   - laungee.com
   - laupqc.com
   - laurelfilms.com
@@ -59030,7 +59002,6 @@ domain_suffix_set:
   - liulantao.com
   - liulian.com
   - liulianga.com
-  - liuliangcanmou.com
   - liuliangdada.com
   - liulianggo.com
   - liuliangguo.com
@@ -60680,7 +60651,6 @@ domain_suffix_set:
   - lylme.com
   - lylxjxc.com
   - lymarathon.com
-  - lymxj.com
   - lymy1684.com
   - lyngrhec.sbs
   - lynjoy.com
@@ -61890,6 +61860,7 @@ domain_suffix_set:
   - mczhihui.com
   - mczsok.com
   - mczwlt.net
+  - mczytech.com
   - mczyz.com
   - mczz.net
   - md5ma.com
@@ -63345,13 +63316,11 @@ domain_suffix_set:
   - mk-yiliao.com
   - mk1688.shop
   - mk2048.com
-  - mk5.xyz
   - mkadept.com
   - mkaq.org
   - mkb0898.com
   - mkbaobao.wang
   - mkf.com
-  - mki7rxcwmfe7c.com
   - mkjump.com
   - mkkcn.com
   - mklimg.com
@@ -63741,7 +63710,6 @@ domain_suffix_set:
   - mokatyper.com
   - mokayuedu.com
   - mokexapp.tv
-  - mokeyjay.com
   - moko.cc
   - mokxing.com
   - molbase.com
@@ -70457,7 +70425,6 @@ domain_suffix_set:
   - pqyhigh.com
   - pqylow.com
   - pqymiddle.com
-  - pqyvzr56aceitx.com
   - pqzhichan.com
   - pr020.com
   - pr027.com
@@ -72547,7 +72514,6 @@ domain_suffix_set:
   - qqq937.com
   - qqqiyemail.com
   - qqqiyeyouxiang.com
-  - qqqmmm.com
   - qqrain.com
   - qqread.com
   - qqrizhi.com
@@ -73584,7 +73550,6 @@ domain_suffix_set:
   - rabbitpre.me
   - rabbitserve.com
   - rabschina.com
-  - race604.com
   - racent.com
   - racetigertiming.com
   - rachina.org
@@ -81734,7 +81699,6 @@ domain_suffix_set:
   - studyfor.work
   - studyget.com
   - studygolang.com
-  - studyhub.fun
   - studyingtours.com
   - studypay.com
   - studyquicks.com
@@ -82956,7 +82920,6 @@ domain_suffix_set:
   - sz-hyauto.com
   - sz-hzt.com
   - sz-iso.com
-  - sz-jiahong.com
   - sz-jlc.co
   - sz-jlc.com
   - sz-jyd.net
@@ -84261,7 +84224,6 @@ domain_suffix_set:
   - taotoken.net
   - taotu8.net
   - taou.com
-  - taourl.com
   - taoweng.site
   - taoxiangyoushu.com
   - taoxiaolu.com
@@ -84514,7 +84476,6 @@ domain_suffix_set:
   - tcping8.com
   - tcrcb.com
   - tcrcsc.com
-  - tcs-y.com
   - tcsae.org
   - tcsasac.com
   - tcsdk.com
@@ -85628,7 +85589,6 @@ domain_suffix_set:
   - tianqihoubao.com
   - tianqiip.com
   - tianqijun.com
-  - tianqilithium.com
   - tianqistatic.com
   - tianqiweiqi.com
   - tianqiyubao3.com
@@ -92556,7 +92516,6 @@ domain_suffix_set:
   - willwin91.com
   - wimetro.com
   - wimiar.com
-  - win-haoxiang-win.com
   - win-man.com
   - win007.com
   - win1032.com
@@ -93617,7 +93576,6 @@ domain_suffix_set:
   - wtobj.com
   - wtoip.com
   - wtojob.com
-  - wtoutiao.com
   - wtown.com
   - wtqianming.com
   - wts999.com
@@ -94160,7 +94118,6 @@ domain_suffix_set:
   - wxpmc.com
   - wxq.today
   - wxqcgc.com
-  - wxqxbxg.com
   - wxrb.com
   - wxrc.com
   - wxrcgz.com
@@ -94749,7 +94706,6 @@ domain_suffix_set:
   - xckssw.com
   - xckszx.com
   - xclawyers.org
-  - xclient.info
   - xcloudbase.com
   - xcmad.com
   - xcmg-dkrob.com
@@ -96087,7 +96043,6 @@ domain_suffix_set:
   - xinchengbio.com
   - xinchengge13.com
   - xinchengyue.com
-  - xincheping.com
   - xinchess.com
   - xinchong.com
   - xinchuanbo.com
@@ -104525,7 +104480,6 @@ domain_suffix_set:
   - zhangyupeng.com
   - zhangzepower.com
   - zhangzhao.me
-  - zhangzhengfan.com
   - zhangzhongpei.com
   - zhangzhongyun.com
   - zhangzhuo.ltd
@@ -105192,7 +105146,6 @@ domain_suffix_set:
   - zhiyoubao.com
   - zhiyousx.com
   - zhiys.com
-  - zhiyu-china.com
   - zhiyuan-robot.com
   - zhiyuanbang.com
   - zhiyuanshijie.com
@@ -109642,6 +109595,7 @@ ip_cidr_set:
   - 114.110.0.0/20
   - 114.111.16.0/20
   - 114.112.208.0/20
+  - 114.113.112.0/20
   - 114.113.144.0/20
   - 114.113.224.0/20
   - 115.32.32.0/20
@@ -109861,6 +109815,7 @@ ip_cidr_set:
   - 43.248.200.0/21
   - 43.254.168.0/21
   - 43.254.248.0/21
+  - 43.255.224.0/21
   - 45.119.64.0/21
   - 45.123.168.0/21
   - 45.123.176.0/21
@@ -109945,6 +109900,7 @@ ip_cidr_set:
   - 106.12.240.0/21
   - 110.42.24.0/21
   - 110.52.192.0/21
+  - 110.172.200.0/21
   - 110.173.8.0/21
   - 111.118.200.0/21
   - 112.73.96.0/21
@@ -109965,7 +109921,6 @@ ip_cidr_set:
   - 114.112.144.0/21
   - 114.112.200.0/21
   - 114.113.88.0/21
-  - 114.113.120.0/21
   - 114.113.208.0/21
   - 114.114.112.0/21
   - 115.32.56.0/21
@@ -110248,6 +110203,7 @@ ip_cidr_set:
   - 43.248.48.0/22
   - 43.248.76.0/22
   - 43.248.108.0/22
+  - 43.248.196.0/22
   - 43.248.232.0/22
   - 43.248.244.0/22
   - 43.249.136.0/22
@@ -110288,7 +110244,6 @@ ip_cidr_set:
   - 43.255.184.0/22
   - 43.255.192.0/22
   - 43.255.200.0/22
-  - 43.255.224.0/22
   - 45.65.20.0/22
   - 45.112.232.0/22
   - 45.113.20.0/22
@@ -110702,6 +110657,7 @@ ip_cidr_set:
   - 103.239.152.0/22
   - 103.239.184.0/22
   - 103.239.192.0/22
+  - 103.239.204.0/22
   - 103.239.224.0/22
   - 103.239.244.0/22
   - 103.240.16.0/22
@@ -110773,6 +110729,7 @@ ip_cidr_set:
   - 114.110.96.0/22
   - 114.110.112.0/22
   - 114.112.104.0/22
+  - 114.113.64.0/22
   - 114.113.196.0/22
   - 114.119.204.0/22
   - 115.31.64.0/22
@@ -111046,7 +111003,6 @@ ip_cidr_set:
   - 43.240.200.0/23
   - 43.254.104.0/23
   - 43.254.140.0/23
-  - 43.255.230.0/23
   - 45.113.200.0/23
   - 45.119.104.0/23
   - 45.125.24.0/23
@@ -111213,7 +111169,6 @@ ip_cidr_set:
   - 103.237.248.0/23
   - 103.238.18.0/23
   - 103.238.96.0/23
-  - 103.239.204.0/23
   - 103.242.128.0/23
   - 103.242.168.0/23
   - 103.251.204.0/23
@@ -111600,7 +111555,6 @@ ip_cidr_set:
   - 43.247.4.0/24
   - 43.252.48.0/24
   - 43.254.106.0/24
-  - 43.255.229.0/24
   - 44.30.120.0/24
   - 45.113.202.0/24
   - 45.113.206.0/24
@@ -111798,7 +111752,6 @@ ip_cidr_set:
   - 114.67.58.0/24
   - 114.67.62.0/24
   - 114.111.191.0/24
-  - 114.113.66.0/24
   - 114.113.200.0/24
   - 114.113.203.0/24
   - 114.113.221.0/24
@@ -112317,44 +112270,35 @@ ip_cidr6_set:
   - 240c:c000::/20
   - 240d:4000::/21
   - 240e::/21
+  - 240a:a400::/22
   - 240a:ac00::/22
   - 240c:4000::/22
   - 240e:c00::/22
   - 2408:4200::/23
   - 240a:a200::/23
-  - 240a:a400::/23
+  - 240a:aa00::/23
   - 240e:a00::/23
   - 2408:4100::/24
   - 240a:2000::/24
   - 240a:a100::/24
-  - 240a:a700::/24
   - 240a:a900::/24
-  - 240a:ab00::/24
   - 240e:800::/24
   - 2408:4080::/25
   - 240a:a080::/25
-  - 240a:a600::/25
   - 240a:a880::/25
-  - 240a:aa80::/25
   - 240e:980::/25
   - 2408:4040::/26
   - 240a:4280::/26
   - 240a:a040::/26
-  - 240a:a680::/26
   - 240a:a840::/26
-  - 240a:aa00::/26
   - 240e:900::/26
   - 2408:4020::/27
   - 240a:42c0::/27
-  - 240a:a6e0::/27
-  - 240a:aa40::/27
   - 240e:940::/27
   - 2400:dd00::/28
   - 2408:84f0::/28
   - 240a:42e0::/28
   - 240a:a010::/28
-  - 240a:a6c0::/28
-  - 240a:aa70::/28
   - 240e:960::/28
   - 2400:a980::/29
   - 2408:4008::/29
@@ -112368,10 +112312,8 @@ ip_cidr6_set:
   - 240a:42f0::/29
   - 240a:a000::/29
   - 240a:a038::/29
-  - 240a:a6d8::/29
   - 240a:a810::/29
   - 240a:a838::/29
-  - 240a:aa60::/29
   - 240b:e008::/29
   - 240e:970::/29
   - 2001:250::/30
@@ -112428,11 +112370,9 @@ ip_cidr6_set:
   - 240a:42f8::/30
   - 240a:a020::/30
   - 240a:a034::/30
-  - 240a:a6d4::/30
   - 240a:a80c::/30
   - 240a:a818::/30
   - 240a:a834::/30
-  - 240a:aa6c::/30
   - 240b:e004::/30
   - 240e:978::/30
   - 2a04:3e04::/30
@@ -112528,12 +112468,10 @@ ip_cidr6_set:
   - 240a:a00c::/31
   - 240a:a024::/31
   - 240a:a032::/31
-  - 240a:a6d2::/31
   - 240a:a800::/31
   - 240a:a804::/31
   - 240a:a80a::/31
   - 240a:a81c::/31
-  - 240a:aa6a::/31
   - 240b:e002::/31
   - 240e:97e::/31
   - 2a04:3e02::/31
@@ -112745,10 +112683,8 @@ ip_cidr6_set:
   - 240a:a00f::/32
   - 240a:a026::/32
   - 240a:a031::/32
-  - 240a:a6d1::/32
   - 240a:a807::/32
   - 240a:a833::/32
-  - 240a:aa68::/32
   - 240b:e001::/32
   - 240b:e010::/32
   - 240e:97c::/32
