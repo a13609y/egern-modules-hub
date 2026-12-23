@@ -2,7 +2,7 @@
 @Name：拼多多打卡（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.2.1
+@version 1.2.2
 
 由 pdd-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 v1.1.0：同步上游 pdddk.js v1.2.0，新增「消费券点亮」（点亮任务：查状态 → 开始浏览任务 → 等待 → 完成任务 → 复查进度）。
@@ -27,6 +27,10 @@ v1.2.1（响应复审）：
   - Set-Cookie 的 pdd_user_id / pdd_user_uin 同步回 st.uid / st.uin；
   - 过期判定补全（空值 / Max-Age<=0 / Expires 过去时间），token 只删不设空；
   - GET 活动页刷新 encrypt 的响应也吸收 Set-Cookie。
+v1.2.2（通知 Cookie 误捕获）：
+  - 打卡/点亮的请求补上 accesstoken 头（与 Cookie 里的 PDDAccessToken 同值）；
+    响应 Set-Cookie 的登录凭证只在自己发出的、带当前 accesstoken 的请求里吸收——
+    通知/落地页那种只有 Cookie、没有 accesstoken 头的响应不会覆盖 token。
 读取 pdd-checkin-capture.js 存下的 CK（ctx.storage 的 pdd_qx_state_v1），
 调拼多多百亿补贴会员页打卡接口：
   POST https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index
@@ -363,6 +367,7 @@ async function pddPost(ctx, cfg, st, path, payload, deadline) {
     "Cookie": pddBuildCookie(st),
     "p-mode": "1"
   };
+  if (st.token) headers["accesstoken"] = st.token;
   if (st.antiToken) headers["anti-token"] = st.antiToken;
   const etag = pddEtagOf(st);
   if (etag) headers["ETag"] = etag;
@@ -674,6 +679,7 @@ async function pddFetchPage(ctx, cfg, st, url, deadline) {
     "User-Agent": st.ua || cfg.defaultUa,
     "Cookie": pddBuildCookie(st)
   };
+  if (st.token) headers["accesstoken"] = st.token;
   const pageEtag = pddEtagOf(st);
   if (pageEtag) headers["ETag"] = pageEtag;
   const opts = {

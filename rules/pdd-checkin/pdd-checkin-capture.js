@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.1
+@version 1.1.2
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -40,6 +40,10 @@
     不一致整份跳过，避免旧账号延迟响应 / 分享页响应覆盖当前账号 token；
   - Set-Cookie 里的 pdd_user_id / pdd_user_uin 同步回 st.uid / st.uin，不再只存 cookies 副本；
   - 过期判定补全：空值、Max-Age<=0、Expires 任意过去时间都按删除处理。
+@version 1.1.2（通知 Cookie 误捕获）：
+  - 响应里的 PDDAccessToken / pdd_user_id / pdd_user_uin 只有在「请求带 accesstoken 头且等于当前 token」
+    或本地还没 token（首次建立）时才接受；通知/落地页这种只有 Cookie、没有 accesstoken 头的响应，
+    只合并普通 Cookie，不再覆盖能用于点亮的登录凭证。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -426,13 +430,23 @@ function pddCaptureResponse(ctx, req, resp) {
     return;
   }
   if (!st.cookies || typeof st.cookies !== "object") st.cookies = {};
+  // 只有带当前 accesstoken 的请求（或还没有 token 的首次建立）才允许改登录凭证；
+  // 通知/落地页通常只有 Cookie、没有 accesstoken 头，不能拿它的 Set-Cookie 顶掉可用于点亮的 token。
+  const reqAuth = pddHeader((req && req.headers) || {}, "accesstoken").trim();
+  const trustAuthCookies = !st.token || (!!reqAuth && reqAuth === st.token);
   let changed = false;
   let tokenChanged = false;
+  let authSkipped = false;
   lines.forEach(function (line) {
     const c = pddParseSetCookie(line);
     if (!c) return;
     // api 域名只认 PDDAccessToken，其它 Cookie 不混进网页 Cookie 罐
     if (isApiHost && c.name !== "PDDAccessToken") return;
+    if (!trustAuthCookies &&
+        (c.name === "PDDAccessToken" || c.name === "pdd_user_id" || c.name === "pdd_user_uin")) {
+      authSkipped = true;
+      return;
+    }
     if (c.expired) {
       if (c.name in st.cookies) {
         delete st.cookies[c.name];
@@ -471,6 +485,9 @@ function pddCaptureResponse(ctx, req, resp) {
       }
     }
   });
+  if (authSkipped) {
+    pddLog("响应 Set-Cookie 没有当前 accesstoken 佐证，跳过登录凭证（通知/落地页 Cookie 不覆盖 token）");
+  }
   if (changed) {
     st.updatedAt = Date.now();
     pddSave(ctx, st);

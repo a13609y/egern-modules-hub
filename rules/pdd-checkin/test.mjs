@@ -298,6 +298,7 @@ const BASE_STATE = {
     c0.opts.headers.Cookie.includes('pdd_user_id=123456') && c0.opts.headers.Cookie.includes('pdd_user_uin=uin-9') &&
     c0.opts.headers.Cookie.includes('foo=bar'), c0.opts.headers.Cookie);
   check('checkin: anti-token 头带上', c0.opts.headers['anti-token'] === BASE_STATE.antiToken, c0.opts.headers['anti-token']);
+  check('checkin v1.2.2: 请求带 accesstoken 头', c0.opts.headers.accesstoken === BASE_STATE.token, c0.opts.headers.accesstoken);
   check('checkin: UA/Referer 用已捕获值', c0.opts.headers['User-Agent'] === BASE_STATE.ua &&
     c0.opts.headers.Referer === BASE_STATE.pageUrl, c0.opts.headers);
   check('checkin: p-mode=1', c0.opts.headers['p-mode'] === '1');
@@ -863,7 +864,8 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
 {
   // Cookie 保活：响应 Set-Cookie 合并回 state（PDDAccessToken 同步 token）
   const r = await runResponseCapture(BASE_STATE, {
-    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=123456'
+    url: 'https://m.pinduoduo.net/tandy_vase.html?pdduid=123456',
+    headers: headersOf({ accesstoken: 'tok-abc' })
   }, headersOf({
     'set-cookie': [
       'PDDAccessToken=tok-refreshed; Path=/; Max-Age=259200; HttpOnly',
@@ -924,7 +926,7 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
     r2.state.cookies.PDDAccessToken === 'tok-abc', r2.state);
   const r3 = await runResponseCapture(BASE_STATE, {
     url: 'https://m.pinduoduo.net/x',
-    headers: headersOf({ cookie: 'pdd_user_id=123456' })
+    headers: headersOf({ cookie: 'pdd_user_id=123456', accesstoken: 'tok-abc' })
   }, headersOf({ 'set-cookie': 'pdd_user_uin=uin-new; Path=/; Max-Age=86400' }));
   check('capture v1.1.1: 同账号 Cookie uid 可吸收并同步 uin', r3.state.uin === 'uin-new' &&
     r3.state.cookies.pdd_user_uin === 'uin-new', r3.state);
@@ -933,7 +935,8 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   // 响应复审：空值 / 负 Max-Age / 任意过去 Expires 都按删除；过期 token 只删不设空
   const st = { ...BASE_STATE, cookies: { foo: 'bar', bar: 'x', PDDAccessToken: 'tok-abc' } };
   const r = await runResponseCapture(st, {
-    url: 'https://m.pinduoduo.net/x?pdduid=123456'
+    url: 'https://m.pinduoduo.net/x?pdduid=123456',
+    headers: headersOf({ accesstoken: 'tok-abc' })
   }, headersOf({
     'set-cookie': [
       'PDDAccessToken=; Expires=Wed, 21 Oct 2015 07:28:00 GMT',
@@ -977,6 +980,26 @@ const lightMod = (status, cur, target) => ({ result: { light_up_module: { activi
   const st = rig.storage.getJSON('pdd_qx_state_v1');
   check('checkin v1.2.1: 过期 token 从 state 删除且不为空串', !('token' in st) &&
     !('PDDAccessToken' in st.cookies) && !('foo' in st.cookies), st);
+}
+
+{
+  // 通知/落地页 Cookie：只有 Cookie 没有 accesstoken 头，不能覆盖登录凭证
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/notification/landing?pdduid=123456',
+    headers: headersOf({ cookie: 'pdd_user_id=123456; PDDAccessToken=tok-abc' })
+  }, headersOf({ 'set-cookie': ['PDDAccessToken=notification-token; Path=/', 'notice_cookie=1; Path=/'] }));
+  check('capture v1.1.2: 通知页无 accesstoken 不覆盖 token', r.state.token === 'tok-abc' &&
+    r.state.cookies.PDDAccessToken === 'tok-abc', r.state);
+  check('capture v1.1.2: 通知页普通 Cookie 仍可合并', r.state.cookies.notice_cookie === '1', r.state.cookies);
+}
+{
+  // 带当前 accesstoken 的接口响应仍能刷新 token（保活主路径）
+  const r = await runResponseCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/proxy/api/api/brand-burberry/bybt_point/index?pdduid=123456',
+    headers: headersOf({ accesstoken: 'tok-abc' })
+  }, headersOf({ 'set-cookie': 'PDDAccessToken=tok-from-api; Path=/; Max-Age=259200' }));
+  check('capture v1.1.2: 带 accesstoken 的接口响应仍能刷新 token', r.state.token === 'tok-from-api' &&
+    r.state.cookies.PDDAccessToken === 'tok-from-api', r.state);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
