@@ -24,6 +24,7 @@ rules/              规则 / URL 重写 / MITM / http_response 类模块
 ├── fanqie-adblock/ 番茄小说去广告（穿山甲 / 广告计费 / 章末视频，跟随上游）
 ├── pingme/         PingMe 签到 + 看视频奖励（拆成两条独立定时任务，可单独开关）
 ├── pdd-checkin/    拼多多打卡 + 消费券点亮（自动获取 CK；定时打卡/点亮，13 个模板参数可调）
+├── alittle-checkin/ 一点点奶茶签到 + 自动补签 + 资料/分享积分（自动获取 CK；20 个模板参数可调）
 ├── china/          中国规则集（大陆域名 8,400+ / IPv4 6,200+ / IPv6 3,400+ 段，no_resolve: true，每天跟随上游）
 rulesets/           纯规则集（不含模块，直接给 rule_set 引用）
 ├── foreign-domains/ 国外域名规则集（26,000+ 条，每天更新）
@@ -42,7 +43,7 @@ sh scripts/check_all.sh
 
 它依次跑全仓静态校验（YAML / 元数据 / 链接 / 目录树 / 自引用 / 统一 `rewrites` 守卫）、中国规则集专项校验、
 BiliBili Redirect 行为测试、Coolapk 行为测试（拷到临时目录跑，不在工作区生成文件）、
-BiliBili 六组开关解析的离线测试（合成样本，无网络无凭据）、拼多多打卡行为测试（模拟 ctx，无网络）、`git diff --check`。
+BiliBili 六组开关解析的离线测试（合成样本，无网络无凭据）、拼多多打卡行为测试、一点点奶茶签到行为测试（均模拟 ctx，无网络）、`git diff --check`。
 CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git diff --check <base> HEAD`：
 检查的是提交范围内的差异，本地那步查的是尚未提交的工作区改动。
 
@@ -65,6 +66,7 @@ CI（`.github/workflows/validate.yml`）跑同一个脚本，只多一步 `git d
 | [番茄小说去广告](rules/fanqie-adblock/README.md) | 穿山甲 / 广告计费 / 广告素材 / 章末视频，域名表每天跟随上游聚合 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/fanqie-adblock/fanqie-adblock.yaml` |
 | [PingMe 签到 + 看视频奖励](rules/pingme/README.md) | 签到（滚动签到小时 + 当天追赶制）与看视频得奖励拆成两条独立定时任务，各自 cron / 超时 / 开关，支持多账号 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pingme/pingme.yaml` |
 | [拼多多打卡 + 消费券点亮](rules/pdd-checkin/README.md) | 百亿补贴会员打卡 + 消费券「点亮」浏览任务（同步上游 pdddk v1.2.0）：打开打卡页 / 消费券页自动捕获 CK 与入口参数（MITM http_request + http_response，响应 Set-Cookie 帮助 CK 续期保活），每天定时自动打卡和点亮（schedule）；原生 ctx 脚本，cron / 超时 / 通知开关 / 点亮开关 / 出口策略 / UA / Referer 等 13 个模板参数（compat_arguments） | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-checkin/pdd-checkin.yaml` |
+| [一点点奶茶签到](rules/alittle-checkin/README.md) | 一点点奶茶（alittleTea+ 小程序）每日签到 + 自动补签 + 资料 100 积分 + 订阅保持 50 积分 + 分享积分任务（周上限）：打开小程序我的/签到页自动捕获 token + openid + unionid（MITM http_request），定时自动刷新 CK 并执行（schedule）；原生 ctx 脚本，cron / 超时 / 通知 / 任务开关 / 资料参数 / 出口策略 / UA 等 20 个模板参数（compat_arguments） | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin.yaml` |
 | [中国规则集](rules/china/README.md) | 大陆域名 8,421 条（后缀 8,339 / 精确 79 / 正则 3）+ IPv4 6,221 段 + IPv6 3,444 段，顶层 `no_resolve: true`（IP 规则不触发额外 DNS 解析）；纯规则集，命中走 `DIRECT` | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/china/china.yaml` |
 | [国外域名规则集](rulesets/foreign-domains/README.md) | 26,000+ 条国外域名（v2fly geolocation-!cn + Loyalsoldier proxy），已剔除中国域名；纯规则集，给 `rule_set` 引用 | `https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rulesets/foreign-domains/foreign-domains.yaml` |
 

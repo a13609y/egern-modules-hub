@@ -14,7 +14,8 @@
 #      Shorts 广告卡剥离  node rules/youtube/test-shorts-adcard.mjs
 #      next 贴片广告字段  node rules/youtube/test-next-adfield.mjs
 #   7 拼多多打卡行为测试  node <临时目录>/pdd/test.mjs（模拟 ctx，无网络；拷 test.mjs 与两个脚本为 .mjs）
-#   8 空白与冲突残留     git diff --check（工作区 vs HEAD）
+#   8 一点点奶茶签到测试  node <临时目录>/alittle-checkin/test.mjs（模拟 ctx，无网络）
+#   9 空白与冲突残留     git diff --check（工作区 vs HEAD）
 #
 # 与 CI 的差别只有一处：CI 的「空白与冲突残留」检查的是 PR base..HEAD（或 push 的 before..HEAD）
 # 这段提交范围内的差异 —— 因为 CI 检出的工作区是干净的，工作区 diff 永远为空；
@@ -45,39 +46,46 @@ if ! command -v node >/dev/null 2>&1; then
     exit 1
 fi
 
-step '1/8 全仓静态校验 scripts/check_repo.py'
+step '1/9 全仓静态校验 scripts/check_repo.py'
 run 'check_repo' python3 scripts/check_repo.py
 
-step '2/8 中国规则集 rules/china/verify.py'
+step '2/9 中国规则集 rules/china/verify.py'
 run 'china verify' python3 rules/china/verify.py
 
-step '3/8 BiliBili Redirect 行为测试'
+step '3/9 BiliBili Redirect 行为测试'
 run 'bilibili-redirect test' node rules/bilibili-redirect/test.mjs
 run 'bilibili-redirect auto test' node rules/bilibili-redirect/test-auto.mjs
 
-step '4/8 Coolapk 行为测试（临时目录，不写工作区）'
+step '4/9 Coolapk 行为测试（临时目录，不写工作区）'
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/egern-gate.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 cp rules/coolapk/test.mjs "$TMP_DIR/test.mjs"
 cp rules/coolapk/coolapk.js "$TMP_DIR/coolapk.mjs"
 run 'coolapk test' node "$TMP_DIR/test.mjs"
 
-step '5/8 BiliBili 开关解析离线测试（合成样本）'
+step '5/9 BiliBili 开关解析离线测试（合成样本）'
 run 'bilibili toggles' python3 scripts/tests/test_bilibili_toggles.py
 
-step '6/8 YouTube 适配层回归测试（模拟 ctx，无网络）'
+step '6/9 YouTube 适配层回归测试（模拟 ctx，无网络）'
 run 'youtube adapter test' node rules/youtube/test-adapter.mjs
 run 'youtube shorts ad-card test' node rules/youtube/test-shorts-adcard.mjs
 run 'youtube next ad-field test' node rules/youtube/test-next-adfield.mjs
 
-step '7/8 拼多多打卡行为测试（临时目录，模拟 ctx，无网络）'
+step '7/9 拼多多打卡行为测试（临时目录，模拟 ctx，无网络）'
 mkdir -p "$TMP_DIR/pdd"
 cp rules/pdd-checkin/test.mjs "$TMP_DIR/pdd/test.mjs"
 cp rules/pdd-checkin/pdd-checkin.js "$TMP_DIR/pdd/pdd-checkin.mjs"
 cp rules/pdd-checkin/pdd-checkin-capture.js "$TMP_DIR/pdd/pdd-checkin-capture.mjs"
 run 'pdd-checkin test' node "$TMP_DIR/pdd/test.mjs"
 
-step '8/8 空白与冲突残留（工作区 vs HEAD）'
+step '8/9 一点点奶茶签到行为测试（临时目录，模拟 ctx，无网络）'
+mkdir -p "$TMP_DIR/alittle-checkin"
+cp rules/alittle-checkin/test.mjs "$TMP_DIR/alittle-checkin/test.mjs"
+cp rules/alittle-checkin/alittle-checkin.js "$TMP_DIR/alittle-checkin/alittle-checkin.mjs"
+cp rules/alittle-checkin/alittle-checkin-capture.js "$TMP_DIR/alittle-checkin/alittle-checkin-capture.mjs"
+run 'alittle-checkin test' node "$TMP_DIR/alittle-checkin/test.mjs"
+
+step '9/9 空白与冲突残留（工作区 vs HEAD）'
 if git rev-parse --git-dir >/dev/null 2>&1; then
     run 'git diff --check' git diff --check
     run 'git diff --cached --check' git diff --cached --check

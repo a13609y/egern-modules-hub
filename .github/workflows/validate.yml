@@ -42,7 +42,8 @@ jobs:
 
       # 一个步骤跑完全部检查，顺序与本地相同：
       # check_repo.py → china/verify.py → bilibili test.mjs → coolapk test.mjs（临时目录）
-      # → scripts/tests/test_bilibili_toggles.py → git diff --check（空，见下一步说明）
+      # → scripts/tests/test_bilibili_toggles.py → youtube 三套测试
+      # → pdd-checkin / alittle-checkin test.mjs（临时目录）→ git diff --check（空，见下一步说明）
       - name: 仓库门禁（与本地同一命令）
         run: sh scripts/check_all.sh
 

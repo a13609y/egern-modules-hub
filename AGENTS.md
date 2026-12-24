@@ -65,7 +65,8 @@ sh scripts/check_all.sh     # 与 PR CI 完全同一套检查
 
 它依次跑：`scripts/check_repo.py`（全仓静态校验）→ `rules/china/verify.py` → `rules/bilibili-redirect/test.mjs`
 → `rules/coolapk/test.mjs`（拷到临时目录跑，不在工作区生成 `coolapk.mjs`）→
-`scripts/tests/test_bilibili_toggles.py`（BiliBili 六组开关解析的离线合成样本测试）→ `git diff --check`。
+`scripts/tests/test_bilibili_toggles.py`（BiliBili 六组开关解析的离线合成样本测试）→
+`rules/youtube` 三套适配层测试 → `rules/pdd-checkin/test.mjs`、`rules/alittle-checkin/test.mjs`（拷到临时目录跑，模拟 ctx，无网络）→ `git diff --check`。
 唯一第三方依赖是 `pyyaml==6.0.2`，缺失时脚本自己装。
 
 `scripts/check_repo.py` 覆盖：YAML 可解析（先按 Egern 运行时替换 `{{{ARG}}}` 占位）、

@@ -1,0 +1,190 @@
+name: 一点点奶茶签到（自动获取 CK）
+description: 一点点奶茶（alittleTea+ 小程序）每日签到、自动补签、资料 100 积分、订阅保持 50 积分与分享积分任务（周上限）；打开小程序我的/签到页一次自动捕获 token + openid + unionid，之后定时自动刷新 CK 并执行。Egern 原生 ctx 脚本（http_request 捕获 + schedule 定时），cron / 超时 / 通知 / 各任务开关 / 资料参数 / 出口策略 / UA 等 20 个模板参数可调。
+author: TG@ZenMoFiShi（Egern 原生化：a13609y）
+homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/alittle-checkin
+icon: cup.and.saucer.fill
+
+# 模板参数：在模块引用里用 compat_arguments 覆盖，或用模块设置页（compat_arguments_schema 生成 UI）修改。
+# 字符串参数值里请不要带英文双引号、反斜杠或换行（Egern 占位替换是纯文本替换，会破坏 YAML 引号）。
+compat_arguments:
+  CAPTURE_DISABLED: false
+  NOTIFY_CAPTURE: true
+  CHECKIN_DISABLED: false
+  NOTIFY_CHECKIN: true
+  CRON: "38 8 * * *"
+  RUN_TIMEOUT: 180
+  REQUEST_TIMEOUT: 12
+  AUTO_PROFILE: true
+  AUTO_RESIGN: true
+  SHARE_TASK: true
+  SHARE_CAP: 100
+  NICKNAME: ""
+  GENDER: "3"
+  BIRTHDAY: "2000-01-01"
+  PROVINCE: "上海市"
+  CITY: "上海市"
+  AREA: "徐汇区"
+  POLICY: ""
+  DEFAULT_UA: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.81(0x18005131) NetType/WIFI Language/zh_CN"
+  DEFAULT_REFERER: "https://servicewechat.com/wxe87f500c8cef4c8a/342/page-frame.html"
+
+compat_arguments_schema:
+  CAPTURE_DISABLED:
+    name: "关闭 CK 捕获"
+    description: "开启后不再监听 crmapi.alittle-group.cn 请求，停止自动更新 CK（已保存的 CK 仍可用于定时签到）。"
+    options:
+      - true
+      - false
+    default_value: false
+
+  NOTIFY_CAPTURE:
+    name: "CK 捕获通知"
+    description: "首次获取 CK 或 token 变化时通知（同一分钟最多一次）；关闭后只写日志不弹通知。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  CHECKIN_DISABLED:
+    name: "关闭自动签到"
+    description: "开启后停用定时任务（签到 / 补签 / 资料 / 订阅保持 / 分享积分全部停用），只保留 CK 捕获。"
+    options:
+      - true
+      - false
+    default_value: false
+
+  NOTIFY_CHECKIN:
+    name: "签到结果通知"
+    description: "每轮任务结束后发一条汇总通知（签到、补签、资料、积分变动）；CK 获取 / 刷新失败、非正式会员等提示也走这个开关；关闭后静默运行。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  CRON:
+    name: "签到 cron"
+    description: "定时任务触发时间（5 段或 6 段 cron）。默认每天 08:38 跑一次；当天已签到会跳过签到（仍会做资料 / 订阅保持 / 分享积分）。"
+    default_value: "38 8 * * *"
+
+  RUN_TIMEOUT:
+    name: "任务预算（秒）"
+    description: "脚本内部运行预算（5-600 自动 clamp，默认 180 秒）。脚本按它留 2 秒余量收紧单次请求超时与等待；预算快用完时停止继续尝试补签 / 分享积分。Egern 调度 timeout 固定给 600 兜底。"
+    default_value: 180
+
+  REQUEST_TIMEOUT:
+    name: "单次请求超时（秒）"
+    description: "每次 crmapi 接口请求的超时上限（5-120 秒，默认 12）。实际生效值不会超过任务剩余时间。网络慢可以调大。"
+    default_value: 12
+
+  AUTO_PROFILE:
+    name: "自动完善资料领 100 积分"
+    description: "关闭后跳过资料任务（crm.member.perfect 不再提交）。开启时只在账号资料还没完善时提交。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  AUTO_RESIGN:
+    name: "自动补签"
+    description: "开启后按「本周剩余补签次数」自动补本月漏签日（只消耗已有次数，不自动下单）。关闭后跳过补签。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  SHARE_TASK:
+    name: "自动分享积分"
+    description: "开启后自动调用分享积分任务，直到本周达到上限或积分不再变动。关闭后跳过分享积分阶段。"
+    options:
+      - true
+      - false
+    default_value: true
+
+  SHARE_CAP:
+    name: "分享积分周上限"
+    description: "分享积分每周上限（默认 100，0-1000 自动 clamp）。到达上限后本周不再尝试；脚本也会在服务端提示上限 / 余额不再增加时提前标记封顶。"
+    default_value: 100
+
+  NICKNAME:
+    name: "资料昵称（默认不改）"
+    description: "用于资料 100 积分提交。留空 = 用账号已有昵称（没有就随机「茶友xxxx」）；填了才会覆盖账号昵称。"
+    default_value: ""
+
+  GENDER:
+    name: "资料性别（默认不改）"
+    description: "上游默认 3（腾讯接口的未知/保密值）。保持默认 3 = 用账号已有性别；改成别的值（如 1 / 2）才会覆盖。"
+    default_value: "3"
+
+  BIRTHDAY:
+    name: "资料生日（默认不改）"
+    description: "格式 yyyy-MM-dd。保持默认 2000-01-01 = 用账号已有生日；改成别的日期才会覆盖。"
+    default_value: "2000-01-01"
+
+  PROVINCE:
+    name: "资料省份兜底"
+    description: "账号资料里没有省份时使用。"
+    default_value: "上海市"
+
+  CITY:
+    name: "资料城市兜底"
+    description: "账号资料里没有城市时使用。"
+    default_value: "上海市"
+
+  AREA:
+    name: "资料区县兜底"
+    description: "账号资料里没有区县时使用。"
+    default_value: "徐汇区"
+
+  POLICY:
+    name: "请求出口策略"
+    description: "定时签到请求使用的出口策略或策略组名（如 DIRECT、Proxy 或你自己的策略组名）。留空 = 跟随 Egern 默认策略。"
+    default_value: ""
+
+  DEFAULT_UA:
+    name: "兜底 User-Agent"
+    description: "还没抓到小程序请求的 User-Agent 时使用这个。一般不用改；抓包成功后会用真实 UA。"
+    default_value: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.81(0x18005131) NetType/WIFI Language/zh_CN"
+
+  DEFAULT_REFERER:
+    name: "兜底 Referer"
+    description: "还没抓到小程序请求的 Referer 时使用这个。打开小程序后会自动换成真实的小程序页面地址。"
+    default_value: "https://servicewechat.com/wxe87f500c8cef4c8a/342/page-frame.html"
+
+mitm:
+  hostnames:
+    - crmapi.alittle-group.cn
+
+scriptings:
+  - http_request:
+      name: "一点点奶茶 CK 捕获"
+      match: "^https://crmapi[.]alittle-group[.]cn/"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin-capture.js?v=1.0.0"
+      timeout: 10
+      body_required: true
+      env:
+        AL_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
+      disabled: {{{CAPTURE_DISABLED}}}
+
+  - schedule:
+      name: "一点点奶茶自动签到"
+      cron: "{{{CRON}}}"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin.js?v=1.0.0"
+      timeout: 600
+      env:
+        AL_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
+        AL_REQUEST_TIMEOUT: "{{{REQUEST_TIMEOUT}}}"
+        AL_NOTIFY_CHECKIN: "{{{NOTIFY_CHECKIN}}}"
+        AL_AUTO_PROFILE: "{{{AUTO_PROFILE}}}"
+        AL_AUTO_RESIGN: "{{{AUTO_RESIGN}}}"
+        AL_SHARE_TASK: "{{{SHARE_TASK}}}"
+        AL_SHARE_CAP: "{{{SHARE_CAP}}}"
+        AL_NICKNAME: "{{{NICKNAME}}}"
+        AL_GENDER: "{{{GENDER}}}"
+        AL_BIRTHDAY: "{{{BIRTHDAY}}}"
+        AL_PROVINCE: "{{{PROVINCE}}}"
+        AL_CITY: "{{{CITY}}}"
+        AL_AREA: "{{{AREA}}}"
+        AL_POLICY: "{{{POLICY}}}"
+        AL_DEFAULT_UA: "{{{DEFAULT_UA}}}"
+        AL_DEFAULT_REFERER: "{{{DEFAULT_REFERER}}}"
+      disabled: {{{CHECKIN_DISABLED}}}
