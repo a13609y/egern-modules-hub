@@ -102,12 +102,12 @@ compat_arguments_schema:
 
   SHARE_CAP:
     name: "分享积分周上限"
-    description: "分享积分每周上限（默认 100，0-1000 自动 clamp）。到达上限后本周不再尝试；脚本也会在服务端提示上限 / 余额不再增加时提前标记封顶。"
+    description: "分享积分每周上限（默认 100，0-1000 自动 clamp）。到达上限后本周不再尝试；只有服务端明确提示上限（上限 / 最多 / 已达）或本地累计到该上限才写本周封顶，单次余额没增加只停本轮、不封顶整周。"
     default_value: 100
 
   NICKNAME:
     name: "资料昵称（默认不改）"
-    description: "用于资料 100 积分提交。留空 = 用账号已有昵称（没有就随机「茶友xxxx」）；填了才会覆盖账号昵称。"
+    description: "用于资料 100 积分提交。留空 = 用账号已有昵称（没有就用按账号字段固定生成的「茶友xxxx」，不会每次变）；填了才会覆盖账号昵称。"
     default_value: ""
 
   GENDER:
@@ -158,9 +158,10 @@ scriptings:
   - http_request:
       name: "一点点奶茶 CK 捕获"
       match: "^https://crmapi[.]alittle-group[.]cn/"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin-capture.js?v=1.0.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin-capture.js?v=1.0.2"
       timeout: 10
       body_required: true
+      update_interval: 3600
       env:
         AL_NOTIFY_CAPTURE: "{{{NOTIFY_CAPTURE}}}"
       disabled: {{{CAPTURE_DISABLED}}}
@@ -168,8 +169,9 @@ scriptings:
   - schedule:
       name: "一点点奶茶自动签到"
       cron: "{{{CRON}}}"
-      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin.js?v=1.0.1"
+      script_url: "https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-checkin/alittle-checkin.js?v=1.0.2"
       timeout: 600
+      update_interval: 3600
       env:
         AL_RUN_TIMEOUT: "{{{RUN_TIMEOUT}}}"
         AL_REQUEST_TIMEOUT: "{{{REQUEST_TIMEOUT}}}"

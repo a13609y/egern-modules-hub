@@ -2,7 +2,7 @@
 @Name：一点点奶茶签到（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-24
-@version 1.0.1
+@version 1.0.2
 
 由 alittle-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 读取 alittle-checkin-capture.js 存下的登录凭证（ctx.storage 的 alittle_qx_auth_v1），
@@ -42,6 +42,13 @@
   - 签到 / 资料 / 任务三阶段异常隔离，任一阶段抛错仍继续并汇总通知
   - 资料任务缺昵称时用基于账号的固定「茶友xxxx」（不再每天随机变）；同一日已提交待确认时不重复提交
   - 未获取到 CK 提示去掉 QX「重写」字样
+@version 1.0.2（复审修正）：
+  - 今日签到判定也做日期归一（day/day2 去横杠），带横杠的 config 日期也能识别已签到
+  - 补签成功/失败标签统一按日期格式输出（yyyymmdd 无 day2 时不再 slice(5) 错位）
+  - detail 返回新的 member_id 时覆盖旧 memberId（不再只在缺失时回填）
+  - 运行期间抓包脚本切换账号后，persist / markProfile / saveShareWeek / 收尾 lastRun 都会跳过写回，避免旧账号数据污染新账号 storage
+  - 分享积分要求 get.in.all 成功且返回 bonus_prize_info.id；缺活动信息不再回退写死 106
+  - 起始余额不是合法数字时不发起分享（不白消耗一次）
 */
 const AL_NAME = "一点点奶茶签到";
 const AL_STORE = "alittle_qx_auth_v1";
@@ -115,6 +122,35 @@ function alReadMemberFlag(d, fallback) {
   if (d && d.is_member !== undefined && d.is_member !== null) return d.is_member;
   if (d && d.isMember !== undefined && d.isMember !== null) return d.isMember;
   return fallback;
+}
+
+function alIdentityOf(a) {
+  if (!a) return "";
+  const o = String(a.openid || "");
+  const u = String(a.unionid || "");
+  if (!o && !u) return "";
+  return o + "|" + u;
+}
+
+function alStorageIdentityChanged(ctx, clientAuth) {
+  const fresh = alLoad(ctx, AL_STORE, {}) || {};
+  const f = alIdentityOf(fresh);
+  const c = alIdentityOf(clientAuth);
+  if (!f || !c) return false;
+  return f !== c;
+}
+
+function alDayKey(x) {
+  if (!x) return "";
+  const raw = (x.day !== undefined && x.day !== null && x.day !== "") ? x.day : x.day2;
+  return String(raw || "").replace(/-/g, "");
+}
+
+function alDayLabel(item, dy) {
+  const raw = String((item && (item.day2 || item.day)) || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw.slice(5);
+  if (/^\d{8}$/.test(dy)) return dy.slice(4, 6) + "-" + dy.slice(6, 8);
+  return raw ? raw.slice(5) : dy;
 }
 
 function alLog(text) {
@@ -395,6 +431,10 @@ function alCreateClient(ctx, cfg, auth, deadline) {
 
   // 写回凭证时重新读一份再合并：运行期间抓包脚本可能更新了 ua / referer / token
   function persist(patch) {
+    if (alStorageIdentityChanged(ctx, c.auth)) {
+      alLog("检测到运行期间账号已切换，跳过凭证写回");
+      return false;
+    }
     const fresh = alLoad(ctx, AL_STORE, {}) || {};
     Object.keys(patch || {}).forEach(function (k) {
       if (patch[k] !== undefined) fresh[k] = patch[k];
@@ -403,6 +443,7 @@ function alCreateClient(ctx, cfg, auth, deadline) {
     Object.keys(patch || {}).forEach(function (k) {
       if (patch[k] !== undefined) c.auth[k] = patch[k];
     });
+    return true;
   }
 
   async function refresh() {
@@ -452,7 +493,10 @@ function alCreateClient(ctx, cfg, auth, deadline) {
     if (alIsOk(j) && j.data) {
       const patch = {};
       if (j.data.mobile) patch.mobile = String(j.data.mobile);
-      if (!c.auth.memberId && j.data.member_id) patch.memberId = String(j.data.member_id);
+      const mid = (j.data.member_id !== undefined && j.data.member_id !== null && j.data.member_id !== "")
+        ? j.data.member_id
+        : ((j.data.memberId !== undefined && j.data.memberId !== null) ? j.data.memberId : "");
+      if (mid !== "" && mid !== null && mid !== undefined) patch.memberId = String(mid);
       if (j.data.is_member !== undefined && j.data.is_member !== null) patch.isMember = j.data.is_member;
       if (Object.keys(patch).length) persist(patch);
       return { ok: true, d: j.data };
@@ -483,7 +527,7 @@ function alTierName(key, d, daysInMonth) {
 
 function alTodaySigned(d, ymd) {
   if (!d || !Array.isArray(d.list)) return null;
-  const item = d.list.filter(function (x) { return x && String(x.day) === ymd; })[0];
+  const item = d.list.filter(function (x) { return x && alDayKey(x) === ymd; })[0];
   if (!item) return false;
   return Number(item.is_sgin) === 1;
 }
@@ -611,9 +655,9 @@ async function alRunResign(c, args, parts, cfgNow, lines) {
       await alSleep(700);
       const rj = await c.api("crm.activity.sign.in.sign", { day: dy });
       if (alIsOk(rj)) {
-        okDays.push(String(item.day2 || dy).slice(5));
+        okDays.push(alDayLabel(item, dy));
       } else {
-        const label = String(item.day2 || dy).slice(5) || dy;
+        const label = alDayLabel(item, dy) || dy;
         failDays.push(label);
         if (!firstErr) firstErr = (rj && rj.errMsg) || "补签失败";
       }
@@ -691,6 +735,10 @@ async function alRunProfile(c, args, parts, lines) {
   const isB = pf && pf.data ? Number(pf.data.is_bonus || 0) : 0;
   const okPf = alIsOk(pf);
   const markProfile = function (pending) {
+    if (alStorageIdentityChanged(c.store, c.auth)) {
+      alLog("检测到账号已切换，跳过资料进度写回");
+      return;
+    }
     const f = alLoad(c.store, AL_STATE, {}) || {};
     f.lastProfileYmd = parts.ymd;
     f.lastProfilePending = !!pending;
@@ -742,6 +790,10 @@ async function alRunTasks(c, args, lines) {
   if (!st.shareWeek || st.shareWeek.key !== wk) st.shareWeek = { key: wk, earned: 0, capped: false };
   if (Number(st.shareWeek.earned || 0) >= args.shareCap) st.shareWeek.capped = true;
   const saveShareWeek = function () {
+    if (alStorageIdentityChanged(c.store, c.auth)) {
+      alLog("检测到账号已切换，跳过分享进度写回");
+      return;
+    }
     const fresh = alLoad(c.store, AL_STATE, {}) || {};
     fresh.shareWeek = st.shareWeek;
     alSave(c.store, AL_STATE, fresh);
@@ -756,11 +808,20 @@ async function alRunTasks(c, args, lines) {
     lines.push("分享积分：活动信息查询失败（" + ((ga && ga.errMsg) || "未知错误") + "），未执行分享");
     return;
   }
-  const bp = ga.data.bonus_prize_info ? ga.data.bonus_prize_info : {};
-  const actId = bp.id || "106";
+  const bp = ga.data.bonus_prize_info;
+  if (!bp || !bp.id) {
+    lines.push("分享积分：活动信息缺少 bonus_prize_info.id，未执行分享");
+    return;
+  }
+  const actId = bp.id;
   const actName = bp.name || "积分抽奖";
   let earnedRun = 0, cnt = 0, stopReason = "";
   let bal = Number(d0.d.bonus);
+  if (!isFinite(bal)) {
+    const rawBonus = (d0.d && d0.d.bonus !== undefined && d0.d.bonus !== null) ? d0.d.bonus : "?";
+    lines.push("分享积分：余额读取异常（bonus=" + String(rawBonus) + "），未执行分享");
+    return;
+  }
   const maxRounds = 12;
   for (let i = 0; i < maxRounds; i++) {
     if (c.left() < 2000) { stopReason = "运行时间不足"; break; }
@@ -900,6 +961,10 @@ async function alMain(ctx) {
     lines[0] ? lines[0].replace(/^签到：/, "") : "执行完成",
     lines.join("\n"));
   alLog("完成 " + lines.join(" | ").slice(0, 300));
+  if (alStorageIdentityChanged(ctx, c.auth)) {
+    alLog("运行期间账号已切换，跳过本轮 lastRun / lastLines 写回");
+    return;
+  }
   const stNow = alLoad(ctx, AL_STATE, {}) || {};
   stNow.lastRun = Date.now();
   stNow.lastLines = lines;

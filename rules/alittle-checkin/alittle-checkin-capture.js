@@ -2,7 +2,7 @@
 @Name：一点点奶茶签到 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-24
-@version 1.0.1
+@version 1.0.2
 
 由 alittle-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 crmapi.alittle-group.cn 的请求（含请求体），把登录凭证与 UA / Referer
@@ -23,6 +23,10 @@
   - 账号切换检测：openid 或 unionid 与已存值不同 → 清空旧账号凭证（token/memberId/mobile 等）与旧 state
   - 只有 token 没有 openid/unionid 时通知文案改为「待补全」，不再谎称支持自动刷新
   - token 没变但补齐 openid/unionid 时也通知「CK 已补全」（同样 60 秒节流）
+@version 1.0.2（复审修正）：
+  - 只对 POST/PUT/PATCH 且 Content-Type 是 json / text/plain 的请求读 body，避免 GET 被塞空 body、二进制被文本解码损坏
+  - 换号要有佐证：身份字段冲突必须同时带新的有效 token 才清空旧凭证；没有新 token 佐证的冲突身份字段当噪声忽略
+  - 旧凭证只有 token 没有 openid/unionid、新请求带身份字段时整份重绑（带新 token 或没带 token 都清掉旧 token，避免旧 token 配新身份；同 token 才合并）
 */
 const AL_NAME = "一点点奶茶签到";
 const AL_STORE = "alittle_qx_auth_v1";
@@ -126,12 +130,20 @@ function alParseQuery(str) {
   return out;
 }
 
+function alShouldReadBody(req) {
+  const method = String((req && req.method) || "GET").toUpperCase();
+  if (!(method === "POST" || method === "PUT" || method === "PATCH")) return false;
+  const ct = alHeader(req && req.headers, "Content-Type").toLowerCase();
+  return !!ct && (/json/.test(ct) || /text\/plain/.test(ct));
+}
+
 async function alCapture(ctx) {
   const req = ctx.request || {};
   const q = alParseQuery(req.url || "");
   let bodyText = "";
   let bodyConsumed = false;
-  const needBody = !!req.body && (!q.token || String(q.token).length < 16 || !q.openid || !q.unionid);
+  const needBody = !!req.body && alShouldReadBody(req) &&
+    (!q.token || String(q.token).length < 16 || !q.openid || !q.unionid);
   if (needBody) {
     try {
       if (typeof req.text === "function") bodyText = await req.text();
@@ -155,21 +167,42 @@ async function alCapture(ctx) {
 
   // 所有 await 都结束了才读 storage、同步合并写回，避免覆盖期间签到脚本写进去的新 token / state
   const prev = alLoad(ctx, AL_STORE, {}) || {};
-  const incomingOpenid = q.openid ? String(q.openid) : "";
-  const incomingUnionid = q.unionid ? String(q.unionid) : "";
+  const validToken = (q.token && String(q.token).length >= 16) ? String(q.token) : "";
+  let incomingOpenid = q.openid ? String(q.openid) : "";
+  let incomingUnionid = q.unionid ? String(q.unionid) : "";
+  const oldToken = prev.token || "";
+  const prevHasIdentity = !!(prev.openid || prev.unionid);
+  const idConflict = !!((incomingOpenid && prev.openid && incomingOpenid !== prev.openid) ||
+    (incomingUnionid && prev.unionid && incomingUnionid !== prev.unionid));
   let switched = false;
-  if ((incomingOpenid && prev.openid && incomingOpenid !== prev.openid) ||
-      (incomingUnionid && prev.unionid && incomingUnionid !== prev.unionid)) {
-    switched = true;
+  if (idConflict) {
+    if (validToken && validToken !== oldToken) {
+      switched = true;
+    } else {
+      // 身份字段冲突但没有新 token 佐证：当噪声忽略，不覆盖当前身份
+      incomingOpenid = "";
+      incomingUnionid = "";
+    }
+  } else if (!prevHasIdentity && (prev.token || prev.openid || prev.unionid) &&
+             (incomingOpenid || incomingUnionid)) {
+    // 旧凭证只有 token（没有 openid/unionid）而新请求带身份字段：无法证明同一账号
+    if (validToken && validToken !== oldToken) switched = true;
+    else if (!prev.token) { /* 旧存储是空壳，直接收 */ }
+    else if (!validToken) switched = true; // 旧 token 归属未知，清掉等下次补 token
+    // validToken === oldToken：同一个 token 补身份，可以合并
   }
   const auth = switched ? {} : prev;
+  if (switched) {
+    // 换号清账号级字段；UA / Referer 是设备 / 小程序级别的，保留兜底（本次请求带了会再覆盖）
+    if (prev.ua) auth.ua = prev.ua;
+    if (prev.referer) auth.referer = prev.referer;
+  }
   const hadAny = !!(prev.token || prev.openid || prev.unionid);
   const wasComplete = !switched && !!(prev.token && prev.openid && prev.unionid);
-  const oldToken = auth.token || "";
   let changed = false;
-  if (q.token && String(q.token).length >= 16) {
-    if (String(q.token) !== oldToken) changed = true;
-    auth.token = String(q.token);
+  if (validToken) {
+    if (validToken !== oldToken) changed = true;
+    auth.token = validToken;
     auth.updatedAt = Date.now();
   }
   if (incomingOpenid) auth.openid = incomingOpenid;

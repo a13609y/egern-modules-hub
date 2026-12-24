@@ -23,7 +23,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 
 ## 抓取脚本（`alittle-checkin-capture.js`，`http_request`）
 
-匹配 URL：`^https://crmapi[.]alittle-group[.]cn/`（`body_required: true`，需要读请求体）。不改请求内容：没读 body 时返回 `undefined` 原样放行；读过 body 时返回 `{ body: 原文 }` 把原 body 交还给 Egern（文档说 body 流只能消费一次，不交还就可能发出空 body）。
+匹配 URL：`^https://crmapi[.]alittle-group[.]cn/`（`body_required: true`，需要读请求体）。只对 `POST` / `PUT` / `PATCH` 且 `Content-Type` 含 `json` 或 `text/plain` 的请求读 body（GET 和二进制体不碰）；读过 body 就返回 `{ body: 原文 }` 把原 body 交还给 Egern（文档说 body 流只能消费一次，不交还就可能发出空 body），没读则返回 `undefined` 原样放行。
 
 - 从 URL 查询参数取 `token` / `openid` / `unionid`；缺字段或 query 里 `token` 不足 16 位时再读请求体 JSON，两边互补（query 短 token 不会挡住 body 里的真 token，body 里有 openid / unionid 也能补上）。
 - `token` 长度 ≥ 16 才收（query 的 token 太短时用 body 里的）；`openid` / `unionid` 直接合并。
@@ -44,7 +44,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 4. **自动补签**（`AUTO_RESIGN` 开）：`crm.activity.sign.in.list` 查本月月历，把本月早于今天且 `is_sgin=0` 的日子按「本周剩余补签次数 `week_count`」依次调 `sign`（带 `day`），只消耗已有次数、不自动下单；每次间隔 0.7 秒，最多补 `week_count` 天。
 5. **资料 100 积分**（`AUTO_PROFILE` 开）：资料未完善（`is_perfect != 1` 且任务 `complete_data <= 0`）时调 `crm.member.perfect` 自动完善（昵称 / 性别 / 生日 / 省市区优先用账号已有资料，只有对应模板参数从默认值改成别的值才覆盖），再复查 `bonus` 是否 +100 / `is_bonus=1`。
 6. **订阅保持 50 积分**：`crm.activity.msg.check50` → 返回 `is_sign=2` 时调 `crm.activity.msg.get50` 领取。
-7. **分享积分**（`SHARE_TASK` 开）：`crm.activity.get.in.all` 拿活动 ID → 循环调 `crm.activity.share.integral`（`sn=pointlottery_<memberId>_<随机>`、`type=2`），每次后查 `detail` 看余额是否增加；余额不增或文案含「上限 / 最多 / 已达」就标记本周封顶；按周记录（ISO 周）在 `alittle_qx_state_v1.shareWeek`，每周上限 `SHARE_CAP` 默认 100，单次最多尝试 12 轮。
+7. **分享积分**（`SHARE_TASK` 开）：`crm.activity.get.in.all` 拿活动 ID（必须返回 `bonus_prize_info.id`，否则不分享，不拿写死的 106 硬跑）→ 起始余额不是数字就不发起分享 → 循环调 `crm.activity.share.integral`（`sn=pointlottery_<memberId>_<随机>`、`type=2`），每次后查 `detail` 看余额是否增加；只有服务端文案含「上限 / 最多 / 已达」或本地累计到 `SHARE_CAP` 才写本周封顶，单次余额没增加只停本轮（不封顶整周）；按周记录（ISO 周）在 `alittle_qx_state_v1.shareWeek`，每周上限 `SHARE_CAP` 默认 100，单次最多尝试 12 轮，每笔成功即时落盘。
 8. **收尾**：等 0.8 秒查最终 `detail`，算积分变动，发一条汇总通知（标题 `一点点奶茶签到 · 138****1111`，subtitle 是签到结果，body 每项一行），`lastRun / lastLines` 写入 state。
 
 ## 模板参数（20 个）
@@ -64,7 +64,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 | `AUTO_RESIGN` | `true` | 自动补签（只消耗已有次数，不下单） |
 | `SHARE_TASK` | `true` | 自动分享积分任务 |
 | `SHARE_CAP` | `100` | 分享积分周上限（0-1000 clamp） |
-| `NICKNAME` | 空 | 资料昵称；留空 = 用账号已有昵称 / 随机茶友xxxx |
+| `NICKNAME` | 空 | 资料昵称；留空 = 用账号已有昵称 / 按账号字段固定生成的茶友xxxx |
 | `GENDER` | `3` | 资料性别；保持 `3` 不覆盖账号已有值 |
 | `BIRTHDAY` | `2000-01-01` | 资料生日；保持默认不覆盖账号已有值 |
 | `PROVINCE` / `CITY` / `AREA` | 上海市 / 上海市 / 徐汇区 | 资料省市区兜底 |
@@ -76,16 +76,16 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 
 ## 已知限制
 
-- 单账号：状态里只保存一套凭证。捕获到不同的 `openid` / `unionid` 会判定换号并清空旧凭证与 state；但如果某次请求只带新 token、不带身份字段，脚本无法识别换号（这种请求也带 openid/unionid 的概率高，真机需留意）。
+- 单账号：状态里只保存一套凭证。换号判定要有佐证：身份字段（openid / unionid）冲突 **且** 同时带新的有效 token 才清空旧凭证与 state；只有冲突字段、没有新 token 的请求当噪声忽略。旧凭证只有 token、没有身份字段而新请求带身份字段时会整份重绑（不把新身份直接贴到旧 token 上）。运行中途被切号时，签到脚本的凭证 / 资料进度 / shareWeek / lastRun 写回会检测身份变化并跳过，不会把旧账号数据写回新账号 storage。局限：只带新 token、不带任何身份字段的请求仍无法识别换号。
 - 上游只抓请求头里的凭证，不抓响应 `Set-Cookie`、也不解析响应里的新 token：token 靠 `openid + unionid` 在定时任务里自动刷新，所以**如果很久没打开小程序、openid / unionid 被服务端判失效，需要重新进一次小程序「我的」页**让抓包脚本刷新。
-- 捕获脚本用 `body_required: true` 读取请求体来找 POST 里的 token；该主机下所有请求都会经过脚本（只读，不改写）。
+- 捕获脚本用 `body_required: true` 读取请求体来找 POST 里的 token，只读 `POST/PUT/PATCH` 且 JSON/纯文本的 body；该主机下所有请求都会经过脚本（不改写内容，只有读过 body 时把原 body 原文交还）。`req.text()` 本身抛错时脚本无法还原 body，会按未改写放行（极端情况需真机确认）。
 - `crm.member.perfect` 等接口字段、状态含义（`is_perfect`、`complete_data`、`is_sign`、`week_count` 等）沿用上游经验值；接口随小程序版本变化时以上游更新为准。
 - 资料性别 / 生日映射（`1`/`2` 各代表什么）上游没写，本模块不猜：`GENDER` 保持 `3`、`BIRTHDAY` 保持默认就不覆盖，改成别的值才提交。
 - 分享积分按周记录在本地 state：换设备 / 清空 Egern 存储后会从 0 重新计数（服务端仍会按它自己的上限拦截）。只有服务端明确提示「上限 / 最多 / 已达」或本地累计到 `SHARE_CAP` 才写本周封顶；单次查余额没涨只停本轮、不封顶整周（到账延迟 / 过期扣减不会把整周误封）。每笔成功即时落盘 `shareWeek`。
 - 订阅保持 50 积分只在 `check50` 返回 `is_sign=2` 时领取；其它状态如实提示 `状态 is_sign=X，未执行领取`（上游原版会对所有非 2 状态都写「50积分已领取」）。
 - 通知里手机号只显示掩码（`138****1111`）；日志不打印 token 明文、不打印完整请求 URL（URL 里带 token / openid，日志只记方法名与结果）。
-- 资料任务同一天已提交但结果待确认（`lastProfilePending`）时，当天再次触发会跳过、避免重复提交；第二天仍会重试。账号没有昵称时用基于账号字段的固定「茶友xxxx」，不会每天换成新的随机昵称。
-- 未做真机验证：离线行为测试 114 条全过（模拟 ctx，无网络），接口字段与返回语义按上游 v1.0.0 移植；实际账号能否签到 / 补签 / 领分以真机通知为准。第一次用建议先手动触发一次「一点点奶茶自动签到」看通知，确认成功后再等 cron。
+- 资料任务同一天已提交但结果待确认（`lastProfilePending`）时，当天再次触发会跳过、避免重复提交；第二天仍会重试。账号没有昵称时用基于账号字段的固定「茶友xxxx」，不会每天换成新的随机昵称。detail 返回新的 `member_id` 时会覆盖旧 `memberId`（分享 sn 用新值）；旧 token 路径下 detail 也不给 member_id 时分享 sn 仍回退 `pointlottery_m_...`。
+- 未做真机验证：离线行为测试 133 条全过（模拟 ctx，无网络），接口字段与返回语义按上游 v1.0.0 移植；实际账号能否签到 / 补签 / 领分以真机通知为准。第一次用建议先手动触发一次「一点点奶茶自动签到」看通知，确认成功后再等 cron。
 
 ## 与上游的差异
 
@@ -94,6 +94,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 - 写回凭证 / state 时先重新读取再合并（抓包脚本运行期间可能更新 ua / referer / token），避免覆盖新值。
 - 通知统一走 `NOTIFY_CHECKIN` 开关；`NOTIFY_CHECKIN=false` 时全部静默（上游固定 `$notify`）。
 - v1.0.1 复审修正：签到结果用复查 config 的今日 `is_sgin` 核对（接口超时但复查已签到 / 接口成功但复查仍未签到都如实写）；补签单日失败不再中断后续日期；订阅保持按 `is_sign` 分支不再误报已领取；分享积分余额没涨只停本轮不封顶整周、`bonus` 与 `errCode` 统一 Number 解析、每笔成功即时落盘；`get.in.all` 失败不再拿写死 `106` 硬跑；非会员优先读本轮 detail 的 `is_member`；刷新失败沿用旧 token 时通知写明；请求 `redirect: manual`，被重定向按登录态异常刷新重试一次；签到 / 资料 / 任务三阶段异常隔离；缺昵称固定「茶友xxxx」，资料同日提交待确认不重复提交。
+- v1.0.2 复审修正：今日签到判定做日期归一（`day` / `day2` 去横杠都能认）；补签日期标签统一 `alDayLabel`（yyyymmdd 不传 day2 也输出 MM-DD）；detail 的新 `member_id` 覆盖旧 `memberId`；运行中切号时凭证 / 资料进度 / shareWeek / lastRun 写回前校验身份，不一致就跳过；`get.in.all` 成功但缺 `bonus_prize_info.id` 不再回退 106、直接不分享；起始余额非数字不发起分享；捕获脚本只读 POST/PUT/PATCH 的 JSON / text body，换号需新 token 佐证，旧凭证只有 token 时遇到新身份整份重绑（保留设备级 UA/Referer 兜底）；yaml 两个脚本加 `update_interval: 3600`。
 - 补签 / 分享积分 `Promise` 链改成 `async/await` 串行循环，逻辑顺序与上游一致。
 
 ## 测试
@@ -108,4 +109,4 @@ sed -i "s#./alittle-checkin.mjs#./checkin.mjs#; s#./alittle-checkin-capture.mjs#
 (cd "$T" && node test.mjs)
 ```
 
-覆盖：捕获（query / body 互补、短 token 被 body 覆盖、读过 body 归还原文、通知四态与节流、换号清空、读 body 期间并发写回不覆盖）、签名 MD5 与 Node `crypto` 对照、登录刷新与 10004 / 重定向刷新重试、已签到跳过、签到成功与连签档位、签到复核（无 data / 超时但已签 / 成功但复查未签）、自动补签与单日失败不中断、资料完善（默认参数不覆盖 / 显式参数覆盖 / 关闭开关 / 稳定昵称 / 同日不重复提交）、订阅保持分支（is_sign≠2 / get50 失败）、分享积分（到上限、余额未增不封顶、字符串 bonus 与 errCode、活动查询失败不硬跑）、非会员（login 与 detail 两种来源）、无 openid/unionid 用旧 token、刷新失败沿用旧 token 提示、请求超时映射、模板参数（超时 / 策略 / 静默 / clamp）。
+覆盖：捕获（query / body 互补、短 token 被 body 覆盖、读过 body 归还原文、GET / 二进制 / 缺 Content-Type 不读 body、通知四态与节流、换号清空、身份冲突无新 token 不换号、token-only 旧凭证重绑、读 body 期间并发写回不覆盖）、签名 MD5 与 Node `crypto` 对照、登录刷新与 10004 / 重定向刷新重试、已签到跳过与带横杠日期、签到成功与连签档位、签到复核（无 data / 超时但已签 / 成功但复查未签）、自动补签与单日失败不中断、yyyymmdd 补签标签、资料完善（默认参数不覆盖 / 显式参数覆盖 / 关闭开关 / 稳定昵称 / 同日不重复提交 / member_id 覆盖）、订阅保持分支（is_sign≠2 / get50 失败）、分享积分（到上限、余额未增不封顶、字符串 bonus 与 errCode、活动查询失败、缺 bonus_prize_info.id、起始余额异常）、非会员（login 与 detail 两种来源）、无 openid/unionid 用旧 token、刷新失败沿用旧 token 提示、运行中切号写回守卫、请求超时映射、模板参数（超时 / 策略 / 静默 / clamp）。

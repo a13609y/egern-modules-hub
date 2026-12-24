@@ -200,7 +200,7 @@ const GOOD_AUTH = { token: 'tok-old-1234567890', openid: 'open-1', unionid: 'uni
   const r = await runCapture({}, {
     method: 'POST',
     url: 'https://crmapi.alittle-group.cn/open?method=crm.member.detail',
-    headers: headersOf({ 'User-Agent': 'SomeOtherUA', Referer: 'https://example.com/page' }),
+    headers: headersOf({ 'User-Agent': 'SomeOtherUA', Referer: 'https://example.com/page', 'Content-Type': 'application/json' }),
     body: { text: async () => JSON.stringify(body) }
   });
   check('capture: POST body 里的 token 写入', r.auth.token === 'tok-body-1234567890', r.auth);
@@ -209,12 +209,12 @@ const GOOD_AUTH = { token: 'tok-old-1234567890', openid: 'open-1', unionid: 'uni
 }
 
 {
-  const r = await runCapture({ alittle_qx_auth_v1: { token: 'tok-keep-1234567890' } }, {
-    url: 'https://crmapi.alittle-group.cn/open?token=short&openid=open-9',
+  const r = await runCapture({ alittle_qx_auth_v1: { token: 'tok-keep-1234567890', openid: 'open-9', unionid: 'union-9' } }, {
+    url: 'https://crmapi.alittle-group.cn/open?token=short&openid=open-9&unionid=union-9',
     headers: headersOf({ 'User-Agent': 'MicroMessenger/8.0', Referer: 'https://servicewechat.com/wxe87f500c8cef4c8a/1/page-frame.html' })
   });
   check('capture: token 长度 < 16 不收（保留旧 token）', r.auth.token === 'tok-keep-1234567890', r.auth.token);
-  check('capture: openid 仍然更新', r.auth.openid === 'open-9', r.auth.openid);
+  check('capture: 身份相同的 openid/unionid 保持不变', r.auth.openid === 'open-9' && r.auth.unionid === 'union-9', r.auth);
   check('capture: 仅 MicroMessenger 的 UA 也收', r.auth.ua === 'MicroMessenger/8.0', r.auth.ua);
   check('capture: token 未变化不通知', r.notifications.length === 0, r.notifications);
 }
@@ -670,7 +670,7 @@ function ymdToday() {
   const r = await runCapture({}, {
     method: 'POST',
     url: 'https://crmapi.alittle-group.cn/open?method=crm.member.detail',
-    headers: headersOf({}),
+    headers: headersOf({ 'Content-Type': 'application/json' }),
     body: { text: async () => text }
   });
   check('capture: 读过 body 返回 { body: 原文 } 放行', r.ret && r.ret.body === text, r.ret);
@@ -683,7 +683,7 @@ function ymdToday() {
   const r = await runCapture({}, {
     method: 'POST',
     url: 'https://crmapi.alittle-group.cn/open?method=x&token=short',
-    headers: headersOf({}),
+    headers: headersOf({ 'Content-Type': 'application/json' }),
     body: { text: async () => JSON.stringify({ token: 'tok-real-1234567890' }) }
   });
   check('capture: query 短 token 时改用 body 的 token', r.auth.token === 'tok-real-1234567890', r.auth.token);
@@ -694,7 +694,7 @@ function ymdToday() {
   const r = await runCapture({}, {
     method: 'POST',
     url: 'https://crmapi.alittle-group.cn/open?token=tok-real-1234567890',
-    headers: headersOf({}),
+    headers: headersOf({ 'Content-Type': 'application/json' }),
     body: { text: async () => JSON.stringify({ openid: 'open-in-body', unionid: 'union-in-body' }) }
   });
   check('capture: query token + body openid/unionid 互补',
@@ -753,7 +753,7 @@ function ymdToday() {
   const req = {
     method: 'POST',
     url: 'https://crmapi.alittle-group.cn/open?method=x',
-    headers: headersOf({ 'User-Agent': 'MicroMessenger/8.0' }),
+    headers: headersOf({ 'User-Agent': 'MicroMessenger/8.0', 'Content-Type': 'application/json' }),
     body: {
       text: async () => {
         const st = m.storage.getJSON('alittle_qx_auth_v1');
@@ -1034,6 +1034,196 @@ function ymdToday() {
   const r = await runMain({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_SHARE_TASK: 'false' }, responder);
   const last = r.notifications[r.notifications.length - 1];
   check('main: 畸形 list 不崩溃仍发汇总通知', last && /订阅保持奖励/.test(last.body) && !/阶段异常/.test(last.body), last && last.body);
+}
+
+// ════════════════ v1.0.2 复审新增用例 ════════════════
+{
+  // 捕获：GET 带 body 不读、不交还空 body
+  const r = await runCapture({}, {
+    method: 'GET',
+    url: 'https://crmapi.alittle-group.cn/open?x=1',
+    headers: headersOf({ 'Content-Type': 'application/json' }),
+    body: { text: async () => JSON.stringify({ token: 'tok-hidden-1234567890', openid: 'hidden-open', unionid: 'hidden-union' }) }
+  });
+  check('capture: GET 不读 body、返回 undefined', r.ret === undefined && r.auth.token === undefined && r.auth.openid === undefined, r);
+}
+
+{
+  // 捕获：非 JSON 的二进制 POST 不读 body
+  const r = await runCapture({}, {
+    method: 'POST',
+    url: 'https://crmapi.alittle-group.cn/open?token=tok-url-1234567890',
+    headers: headersOf({ 'Content-Type': 'image/png' }),
+    body: { text: async () => 'not-json-binary-decoded' }
+  });
+  check('capture: 二进制 POST 不读 body、返回 undefined', r.ret === undefined, r.ret);
+  check('capture: 二进制 POST 只用 url 里的 token', r.auth.token === 'tok-url-1234567890' && r.auth.openid === undefined, r.auth);
+}
+
+{
+  // 捕获：POST 缺 Content-Type 不读 body
+  const r = await runCapture({}, {
+    method: 'POST',
+    url: 'https://crmapi.alittle-group.cn/open?method=x',
+    headers: headersOf({}),
+    body: { text: async () => JSON.stringify({ token: 'tok-noct-1234567890' }) }
+  });
+  check('capture: 缺 Content-Type 的 POST 不读 body', r.ret === undefined && r.auth.token === undefined, r);
+}
+
+{
+  // 捕获：身份字段冲突但没有新 token 佐证 → 当噪声忽略，不误清凭证
+  const r = await runCapture({
+    alittle_qx_auth_v1: { token: 'tok-old-1234567890', openid: 'old-open', unionid: 'old-union', memberId: 'old-m' }
+  }, {
+    url: 'https://crmapi.alittle-group.cn/open?token=tok-old-1234567890&openid=other-open&unionid=other-union',
+    headers: headersOf({})
+  });
+  check('capture: 冲突身份无新 token 佐证不换号', r.auth.token === 'tok-old-1234567890' &&
+    r.auth.openid === 'old-open' && r.auth.unionid === 'old-union' && r.auth.memberId === 'old-m', r.auth);
+  check('capture: 噪声身份不触发通知', r.notifications.length === 0, r.notifications);
+}
+
+{
+  // 捕获：旧凭证只有 token + 新请求带身份没有 token → 清掉旧 token 重新绑定
+  const r = await runCapture({ alittle_qx_auth_v1: { token: 'tok-orphan-1234567890' } }, {
+    method: 'GET',
+    url: 'https://crmapi.alittle-group.cn/open?openid=new-open&unionid=new-union',
+    headers: headersOf({})
+  });
+  check('capture: token-only 旧凭证遇到新身份时清掉旧 token', r.auth.token === undefined &&
+    r.auth.openid === 'new-open' && r.auth.unionid === 'new-union', r.auth);
+  check('capture: 重新绑定通知待补全', r.notifications.length === 1 &&
+    r.notifications[0].subtitle === '已切换账号，CK 待补全' && /token/.test(r.notifications[0].body), r.notifications);
+}
+
+{
+  // 捕获：旧凭证只有 token + 新请求身份+不同新 token → 整份换新
+  const r = await runCapture({ alittle_qx_auth_v1: { token: 'tok-orphan-1234567890', memberId: 'old-m' } }, {
+    method: 'GET',
+    url: 'https://crmapi.alittle-group.cn/open?token=tok-new-1234567890&openid=new-open&unionid=new-union',
+    headers: headersOf({})
+  });
+  check('capture: token-only 旧凭证换号后旧字段清空', r.auth.token === 'tok-new-1234567890' &&
+    r.auth.openid === 'new-open' && r.auth.unionid === 'new-union' && r.auth.memberId === undefined, r.auth);
+}
+
+{
+  // 今日签到判定：config 的 day 是带横杠格式也能识别
+  const d = new Date();
+  const hyphen = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  let signCalls = 0;
+  const responder = baseResponder({
+    'crm.activity.sign.in.config': () => ok({
+      sign_d: 6, week_count: 0,
+      task: { sign_3: 1, sign_7: 1, sign_10: 0, sign_month: 0, complete_data: 1 },
+      list: [{ day: hyphen, is_sgin: 1 }]
+    }),
+    'crm.activity.sign.in.sign': () => { signCalls++; return ok({ type: 1, bonus: 5 }); }
+  });
+  const r = await runMain({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_AUTO_PROFILE: 'false', AL_SHARE_TASK: 'false' }, responder);
+  const body = r.notifications[r.notifications.length - 1].body;
+  check('main: 带横杠 day 识别为已签到，不再发签到请求', signCalls === 0 && /签到：今日已签到（连续 6 天）/.test(body), body);
+}
+
+{
+  // 补签标签：yyyymmdd（无 day2、无横杠）也输出成 MM-DD
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const responder = baseResponder({
+    'crm.activity.sign.in.config': () => ok({
+      sign_d: 3, week_count: 1,
+      task: { sign_3: 1, sign_7: 0, sign_10: 0, sign_month: 0, complete_data: 1 },
+      list: [{ day: '20991231', is_sgin: 0 }]
+    }),
+    'crm.activity.sign.in.list': () => ok({ list: [{ day: y + m + '01', is_sgin: 0 }] }),
+    'crm.activity.sign.in.sign': () => ok({ type: 1 })
+  });
+  const r = await runMain({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_AUTO_PROFILE: 'false', AL_SHARE_TASK: 'false' }, responder);
+  const body = r.notifications[r.notifications.length - 1].body;
+  check('main: yyyymmdd 补签标签格式正确', new RegExp('补签：成功补 1 天（' + m + '-01）').test(body), body);
+}
+
+{
+  // detail 返回新 member_id 时纠正旧 memberId，分享 sn 用新值
+  let shareSn = '';
+  const responder = (params) => {
+    const method = params.get('method');
+    if (method === 'crm.member.wechat.user.login') return ok({ token: 'tok-login-1234567890', is_member: 1 });
+    if (method === 'crm.member.detail') return ok({ bonus: 100, is_perfect: 1, member_id: 'new-m-999' });
+    if (method === 'crm.activity.sign.in.config') return ok({ sign_d: 5, week_count: 0, task: { sign_3: 1, sign_7: 1, sign_10: 1, sign_month: 1 }, list: [{ day: '20991231', is_sgin: 0 }] });
+    if (method === 'crm.activity.msg.check50') return ok({ is_sign: '1' });
+    if (method === 'crm.activity.get.in.all') return ok({ bonus_prize_info: { id: '106', name: '积分抽奖' } });
+    if (method === 'crm.activity.share.integral') { shareSn = params.get('sn'); return ok({}); }
+    return ok({});
+  };
+  const initialAuth = Object.assign({}, GOOD_AUTH, { memberId: 'old-m' });
+  const r = await runMain({ alittle_qx_auth_v1: initialAuth }, { AL_AUTO_PROFILE: 'false' }, responder);
+  check('main: detail 新 member_id 覆盖旧 memberId', r.auth.memberId === 'new-m-999', r.auth.memberId);
+  check('main: 分享 sn 用新 memberId', /^pointlottery_new-m-999_/.test(shareSn), shareSn);
+}
+
+{
+  // 运行中途切号：旧账号的凭证 / 资料进度 / shareWeek / lastRun 都不写回新账号 storage
+  let rigRef = null;
+  const newAuth = { token: 'tok-new-1234567890', openid: 'open-new', unionid: 'union-new' };
+  const responder = (params) => {
+    const method = params.get('method');
+    if (method === 'crm.member.wechat.user.login') return ok({ token: 'tok-login-1234567890', member_id: 'm-001', is_member: 1 });
+    if (method === 'crm.member.detail') return ok({ bonus: 100, is_perfect: 1, mobile: '13800001111', is_member: 1 });
+    if (method === 'crm.activity.sign.in.config') return ok({ sign_d: 5, week_count: 0, task: { sign_3: 1, sign_7: 1, sign_10: 1, sign_month: 1 }, list: [{ day: '20991231', is_sgin: 0 }] });
+    if (method === 'crm.activity.msg.check50') return ok({ is_sign: '1' });
+    if (method === 'crm.activity.get.in.all') {
+      rigRef.storage.setJSON('alittle_qx_auth_v1', newAuth);
+      rigRef.storage.setJSON('alittle_qx_state_v1', {});
+      return ok({ bonus_prize_info: { id: '106', name: '积分抽奖' } });
+    }
+    if (method === 'crm.activity.share.integral') return ok({});
+    return ok({});
+  };
+  const rig = makeRig({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_AUTO_PROFILE: 'false' }, responder);
+  rigRef = rig;
+  await checkin(rig.ctx);
+  const auth = rig.storage.getJSON('alittle_qx_auth_v1');
+  const st = rig.storage.getJSON('alittle_qx_state_v1') || {};
+  check('main: 中途切号后旧凭证不写回新账号', auth.token === 'tok-new-1234567890' &&
+    auth.openid === 'open-new' && auth.unionid === 'union-new' &&
+    auth.mobile === undefined && auth.memberId === undefined && auth.isMember === undefined, auth);
+  check('main: 中途切号后 shareWeek / lastRun 不写回', st.shareWeek === undefined && st.lastRun === undefined, st);
+}
+
+{
+  // get.in.all 成功但缺 bonus_prize_info.id → 不发起分享
+  let shareCalls = 0;
+  const responder = baseResponder({
+    'crm.activity.sign.in.config': () => ok({ sign_d: 5, week_count: 0, task: { sign_3: 1, sign_7: 1, sign_10: 1, sign_month: 1, complete_data: 1 }, list: [{ day: '20991231', is_sgin: 0 }] }),
+    'crm.activity.get.in.all': () => ok({ bonus_prize_info: {} }),
+    'crm.activity.share.integral': () => { shareCalls++; return ok({}); }
+  });
+  const r = await runMain({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_AUTO_PROFILE: 'false' }, responder);
+  const last = r.notifications[r.notifications.length - 1];
+  check('main: 缺 bonus_prize_info.id 不分享', shareCalls === 0, shareCalls);
+  check('main: 缺 bonus_prize_info.id 文案', /分享积分：活动信息缺少 bonus_prize_info.id，未执行分享/.test(last.body), last.body);
+}
+
+{
+  // 起始余额不是数字 → 不白消耗分享
+  let shareCalls = 0;
+  const responder = (params) => {
+    const method = params.get('method');
+    if (method === 'crm.member.wechat.user.login') return ok({ token: 'tok-login-1234567890', member_id: 'm-001', is_member: 1 });
+    if (method === 'crm.member.detail') return ok({ is_perfect: 1 });
+    if (method === 'crm.activity.sign.in.config') return ok({ sign_d: 5, week_count: 0, task: { sign_3: 1, sign_7: 1, sign_10: 1, sign_month: 1 }, list: [{ day: '20991231', is_sgin: 0 }] });
+    if (method === 'crm.activity.msg.check50') return ok({ is_sign: '1' });
+    if (method === 'crm.activity.get.in.all') return ok({ bonus_prize_info: { id: '106', name: '积分抽奖' } });
+    if (method === 'crm.activity.share.integral') { shareCalls++; return ok({}); }
+    return ok({});
+  };
+  const r = await runMain({ alittle_qx_auth_v1: GOOD_AUTH }, { AL_AUTO_PROFILE: 'false' }, responder);
+  const last = r.notifications[r.notifications.length - 1];
+  check('main: 起始余额异常不发起分享', shareCalls === 0, shareCalls);
+  check('main: 起始余额异常文案', /分享积分：余额读取异常（bonus=\?），未执行分享/.test(last.body), last.body);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
