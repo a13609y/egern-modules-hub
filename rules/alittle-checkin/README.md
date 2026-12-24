@@ -23,14 +23,16 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 
 ## 抓取脚本（`alittle-checkin-capture.js`，`http_request`）
 
-匹配 URL：`^https://crmapi[.]alittle-group[.]cn/`（`body_required: true`，需要读请求体）。只读请求，不修改、原样放行。
+匹配 URL：`^https://crmapi[.]alittle-group[.]cn/`（`body_required: true`，需要读请求体）。不改请求内容：没读 body 时返回 `undefined` 原样放行；读过 body 时返回 `{ body: 原文 }` 把原 body 交还给 Egern（文档说 body 流只能消费一次，不交还就可能发出空 body）。
 
-- 从 URL 查询参数取 `token` / `openid` / `unionid`；URL 没有 `token` 时再看请求体 JSON（POST 的 `token` / `openid` / `unionid`）。
-- `token` 长度 ≥ 16 才收；`openid` / `unionid` 直接合并。
+- 从 URL 查询参数取 `token` / `openid` / `unionid`；缺字段或 query 里 `token` 不足 16 位时再读请求体 JSON，两边互补（query 短 token 不会挡住 body 里的真 token，body 里有 openid / unionid 也能补上）。
+- `token` 长度 ≥ 16 才收（query 的 token 太短时用 body 里的）；`openid` / `unionid` 直接合并。
 - `User-Agent`：Referer 含 `wxe87f500c8cef4c8a`（一点点奶茶小程序 appid）或 UA 含 `MicroMessenger` 才收。
 - `Referer`：只收 `servicewechat.com` 的小程序页面地址。
 - 凭证存在 `ctx.storage` 的 `alittle_qx_auth_v1`（JSON），只写本地、不发通知泄漏 token；日志只记 token 长度与 openid / unionid 有无。
-- `token` 变化时通知（60 秒节流，时间戳记在 `alittle_qx_state_v1.lastCapNotify`）；`NOTIFY_CAPTURE=false` 时只写日志。
+- 通知分四种：`CK 已获取`（首次齐全）、`CK 已保存（待补全）`（只有 token / 缺 openid 或 unionid，会写明缺哪个、不能自动刷新）、`CK 已补全`（token 没变但补齐 openid / unionid）、`已切换账号并保存 CK`。普通 token 变化 60 秒节流（`alittle_qx_state_v1.lastCapNotify`）；补全与切号不受节流；`NOTIFY_CAPTURE=false` 时只写日志。
+- 账号切换：请求里的 `openid` 或 `unionid` 与已存值不同 → 清空旧账号的 token / memberId / mobile / isMember 和旧 state（shareWeek、资料提交记录等）再写新值，避免新旧账号凭证混用。
+- 所有 `await`（读 body）结束后才同步 load-modify-save，不会覆盖等待期间签到脚本刷新的 token / state。
 
 ## 定时脚本（`alittle-checkin.js`，`schedule`）
 
@@ -74,15 +76,16 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 
 ## 已知限制
 
-- 单账号：状态里只保存一套凭证（同一台设备多个微信号会互相覆盖）。
+- 单账号：状态里只保存一套凭证。捕获到不同的 `openid` / `unionid` 会判定换号并清空旧凭证与 state；但如果某次请求只带新 token、不带身份字段，脚本无法识别换号（这种请求也带 openid/unionid 的概率高，真机需留意）。
 - 上游只抓请求头里的凭证，不抓响应 `Set-Cookie`、也不解析响应里的新 token：token 靠 `openid + unionid` 在定时任务里自动刷新，所以**如果很久没打开小程序、openid / unionid 被服务端判失效，需要重新进一次小程序「我的」页**让抓包脚本刷新。
 - 捕获脚本用 `body_required: true` 读取请求体来找 POST 里的 token；该主机下所有请求都会经过脚本（只读，不改写）。
 - `crm.member.perfect` 等接口字段、状态含义（`is_perfect`、`complete_data`、`is_sign`、`week_count` 等）沿用上游经验值；接口随小程序版本变化时以上游更新为准。
 - 资料性别 / 生日映射（`1`/`2` 各代表什么）上游没写，本模块不猜：`GENDER` 保持 `3`、`BIRTHDAY` 保持默认就不覆盖，改成别的值才提交。
-- 分享积分按周记录在本地 state：换设备 / 清空 Egern 存储后会从 0 重新计数（服务端仍会按它自己的上限拦截，脚本遇到「上限 / 最多 / 已达」或余额不增也会提前封顶）。
-- 订阅保持 50 积分只在 `check50` 返回 `is_sign=2` 时领取；其它状态沿用上游仅提示「50积分已领取 / 状态查询失败」。
+- 分享积分按周记录在本地 state：换设备 / 清空 Egern 存储后会从 0 重新计数（服务端仍会按它自己的上限拦截）。只有服务端明确提示「上限 / 最多 / 已达」或本地累计到 `SHARE_CAP` 才写本周封顶；单次查余额没涨只停本轮、不封顶整周（到账延迟 / 过期扣减不会把整周误封）。每笔成功即时落盘 `shareWeek`。
+- 订阅保持 50 积分只在 `check50` 返回 `is_sign=2` 时领取；其它状态如实提示 `状态 is_sign=X，未执行领取`（上游原版会对所有非 2 状态都写「50积分已领取」）。
 - 通知里手机号只显示掩码（`138****1111`）；日志不打印 token 明文、不打印完整请求 URL（URL 里带 token / openid，日志只记方法名与结果）。
-- 未做真机验证：离线行为测试 71 条全过（模拟 ctx，无网络），接口字段与返回语义按上游 v1.0.0 移植；实际账号能否签到 / 补签 / 领分以真机通知为准。第一次用建议先手动触发一次「一点点奶茶自动签到」看通知，确认成功后再等 cron。
+- 资料任务同一天已提交但结果待确认（`lastProfilePending`）时，当天再次触发会跳过、避免重复提交；第二天仍会重试。账号没有昵称时用基于账号字段的固定「茶友xxxx」，不会每天换成新的随机昵称。
+- 未做真机验证：离线行为测试 114 条全过（模拟 ctx，无网络），接口字段与返回语义按上游 v1.0.0 移植；实际账号能否签到 / 补签 / 领分以真机通知为准。第一次用建议先手动触发一次「一点点奶茶自动签到」看通知，确认成功后再等 cron。
 
 ## 与上游的差异
 
@@ -90,6 +93,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/alittle-c
 - 全局 12 秒超时改为按 `RUN_TIMEOUT` 任务预算协调：每次请求超时 `min(REQUEST_TIMEOUT, 剩余预算 - 0.2s)`，预算不足 1.5 秒直接返回「运行时间不足」；补签 / 分享积分循环在剩余不足 2 秒时提前收尾，避免被 Egern 掐断前没发通知。
 - 写回凭证 / state 时先重新读取再合并（抓包脚本运行期间可能更新 ua / referer / token），避免覆盖新值。
 - 通知统一走 `NOTIFY_CHECKIN` 开关；`NOTIFY_CHECKIN=false` 时全部静默（上游固定 `$notify`）。
+- v1.0.1 复审修正：签到结果用复查 config 的今日 `is_sgin` 核对（接口超时但复查已签到 / 接口成功但复查仍未签到都如实写）；补签单日失败不再中断后续日期；订阅保持按 `is_sign` 分支不再误报已领取；分享积分余额没涨只停本轮不封顶整周、`bonus` 与 `errCode` 统一 Number 解析、每笔成功即时落盘；`get.in.all` 失败不再拿写死 `106` 硬跑；非会员优先读本轮 detail 的 `is_member`；刷新失败沿用旧 token 时通知写明；请求 `redirect: manual`，被重定向按登录态异常刷新重试一次；签到 / 资料 / 任务三阶段异常隔离；缺昵称固定「茶友xxxx」，资料同日提交待确认不重复提交。
 - 补签 / 分享积分 `Promise` 链改成 `async/await` 串行循环，逻辑顺序与上游一致。
 
 ## 测试
@@ -104,4 +108,4 @@ sed -i "s#./alittle-checkin.mjs#./checkin.mjs#; s#./alittle-checkin-capture.mjs#
 (cd "$T" && node test.mjs)
 ```
 
-覆盖：捕获（query / body / token 长度 / UA / Referer / 通知开关与节流）、签名 MD5 与 Node `crypto` 对照、登录刷新与 10004 重试、已签到跳过、签到成功与连签档位、自动补签 / 关闭补签、资料完善（默认参数不覆盖 / 显式参数覆盖 / 关闭开关）、订阅保持领取、分享积分到上限与本周已封顶、非会员、无 openid/unionid 用旧 token、刷新失败提示、请求超时映射、模板参数（超时 / 策略 / 静默 / clamp）。
+覆盖：捕获（query / body 互补、短 token 被 body 覆盖、读过 body 归还原文、通知四态与节流、换号清空、读 body 期间并发写回不覆盖）、签名 MD5 与 Node `crypto` 对照、登录刷新与 10004 / 重定向刷新重试、已签到跳过、签到成功与连签档位、签到复核（无 data / 超时但已签 / 成功但复查未签）、自动补签与单日失败不中断、资料完善（默认参数不覆盖 / 显式参数覆盖 / 关闭开关 / 稳定昵称 / 同日不重复提交）、订阅保持分支（is_sign≠2 / get50 失败）、分享积分（到上限、余额未增不封顶、字符串 bonus 与 errCode、活动查询失败不硬跑）、非会员（login 与 detail 两种来源）、无 openid/unionid 用旧 token、刷新失败沿用旧 token 提示、请求超时映射、模板参数（超时 / 策略 / 静默 / clamp）。

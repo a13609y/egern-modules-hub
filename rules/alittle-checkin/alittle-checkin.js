@@ -2,7 +2,7 @@
 @Name：一点点奶茶签到（定时任务）
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-24
-@version 1.0.0
+@version 1.0.1
 
 由 alittle-checkin.yaml 的 schedule 调用（Egern 原生 ctx 写法）。
 读取 alittle-checkin-capture.js 存下的登录凭证（ctx.storage 的 alittle_qx_auth_v1），
@@ -31,6 +31,17 @@
   AL_GENDER             字符串      资料性别（默认 3；改成别的值才会覆盖账号已有性别）
   AL_BIRTHDAY           字符串      资料生日（默认 2000-01-01；改成别的值才会覆盖账号已有生日）
   AL_PROVINCE / AL_CITY / AL_AREA   字符串  资料省市区兜底
+@version 1.0.1（复审修正）：
+  - 签到结果用复查 config 核对今日 is_sgin：接口超时但复查已签到会报已签到，接口成功但复查仍未签到则报「结果待确认」
+  - 补签循环单个日期失败不再中断后续日期，逐个尝试并汇总失败项
+  - 订阅保持 50 积分按 is_sign 分支：不再无条件追加「50积分已领取」；非 2 状态如实写明未领取
+  - 分享积分：余额未增加不再误封顶整周（只停本轮）；bonus 统一 Number() 解析；每笔成功即时落盘 shareWeek
+  - get.in.all 查询失败不再用写死 activity_id=106 继续分享
+  - 通知 / 详情检查：非会员优先读本轮 detail 的 is_member（兼容 isMember），refresh 失败且沿用旧 token 时通知里写明
+  - 账号字段统一 Number()/errCode 宽松比较（字符串 "10000" 也能识别）；接口被重定向时按登录态异常处理并刷新重试
+  - 签到 / 资料 / 任务三阶段异常隔离，任一阶段抛错仍继续并汇总通知
+  - 资料任务缺昵称时用基于账号的固定「茶友xxxx」（不再每天随机变）；同一日已提交待确认时不重复提交
+  - 未获取到 CK 提示去掉 QX「重写」字样
 */
 const AL_NAME = "一点点奶茶签到";
 const AL_STORE = "alittle_qx_auth_v1";
@@ -72,6 +83,38 @@ function alEnvNum(env, key, fallback, min, max) {
 
 function alError(err) {
   return (err && (err.message || err.error)) || String(err || "未知错误");
+}
+
+function alIsOk(j) {
+  return !!(j && Number(j.errCode) === 10000);
+}
+
+function alCode(j) {
+  if (!j) return null;
+  const n = Number(j.errCode);
+  return isFinite(n) ? n : null;
+}
+
+function alIsInvalid(j) {
+  if (!j) return false;
+  if (alCode(j) === 10004) return true;
+  const msg = String(j.errMsg || "");
+  return msg === "无效的token" || /^接口重定向/.test(msg);
+}
+
+function alStableNick(c) {
+  const a = (c && c.auth) || {};
+  const seed = [a.memberId || "", a.mobile || "", (c && c.openid) || "", (c && c.unionid) || ""].join("|");
+  const text = seed === "|||" ? "alittle" : seed;
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  return "茶友" + (1000 + (h % 9000));
+}
+
+function alReadMemberFlag(d, fallback) {
+  if (d && d.is_member !== undefined && d.is_member !== null) return d.is_member;
+  if (d && d.isMember !== undefined && d.isMember !== null) return d.isMember;
+  return fallback;
 }
 
 function alLog(text) {
@@ -308,7 +351,8 @@ async function alFetchJson(ctx, cfg, opts, deadline) {
   const reqOpts = {
     headers: opts.headers,
     timeout: Math.min(cfg.requestTimeoutMs, Math.max(1000, remain - 200)),
-    credentials: "omit"
+    credentials: "omit",
+    redirect: "manual"
   };
   if (cfg.policy) reqOpts.policy = cfg.policy;
   let resp;
@@ -319,16 +363,20 @@ async function alFetchJson(ctx, cfg, opts, deadline) {
     if (/timed?\s*out|timeout|超时/i.test(msg)) return { errCode: -408, errMsg: "请求超时" };
     return { errCode: -501, errMsg: msg.slice(0, 80) };
   }
+  const status = resp && resp.status;
+  if (status >= 300 && status < 400) {
+    return { errCode: -302, errMsg: "接口重定向(" + status + ")" };
+  }
   let raw = "";
   try { raw = await resp.text(); } catch (e) { raw = ""; }
   try {
     const j = JSON.parse(raw);
     if (j && typeof j === "object") {
-      j._http = resp && resp.status;
+      j._http = status;
       return j;
     }
   } catch (e) {}
-  return { errCode: -500, errMsg: "非JSON响应(" + (resp && resp.status) + ")" };
+  return { errCode: -500, errMsg: "非JSON响应(" + status + ")" };
 }
 
 function alCreateClient(ctx, cfg, auth, deadline) {
@@ -364,7 +412,7 @@ function alCreateClient(ctx, cfg, auth, deadline) {
     const opts = alMakeOpts(cfg, "crm.member.wechat.user.login",
       { openid: c.openid, unionid: c.unionid }, null, null, ua(), referer());
     const j = await alFetchJson(ctx, cfg, opts, deadline);
-    if (j && j.errCode === 10000 && j.data && j.data.token) {
+    if (alIsOk(j) && j.data && j.data.token) {
       c.token = j.data.token;
       const patch = { token: c.token, loginAt: Date.now() };
       if (j.data.member_id) patch.memberId = j.data.member_id;
@@ -373,7 +421,7 @@ function alCreateClient(ctx, cfg, auth, deadline) {
       persist(patch);
       return { ok: true, data: j.data };
     }
-    return { ok: false, errCode: j && j.errCode, errMsg: (j && j.errMsg) || "刷新CK失败" };
+    return { ok: false, errCode: alCode(j), errMsg: (j && j.errMsg) || "刷新CK失败" };
   }
 
   async function api(method, extra, retried) {
@@ -387,8 +435,7 @@ function alCreateClient(ctx, cfg, auth, deadline) {
       const r = await refresh();
       j = r.ok ? await run() : { errCode: -401, errMsg: r.errMsg };
     }
-    const invalid = j && (j.errCode === 10004 || j.errMsg === "无效的token");
-    if (invalid && !retried && c.openid && c.unionid) {
+    if (alIsInvalid(j) && !retried && c.openid && c.unionid) {
       const r = await refresh();
       if (r.ok) return api(method, extra, true);
     }
@@ -402,8 +449,12 @@ function alCreateClient(ctx, cfg, auth, deadline) {
       thirdparty_type: c.unionid ? "unionid" : "openid",
       thirdparty_id: c.unionid || c.openid
     });
-    if (j && j.errCode === 10000 && j.data) {
-      if (j.data.mobile) persist({ mobile: String(j.data.mobile) });
+    if (alIsOk(j) && j.data) {
+      const patch = {};
+      if (j.data.mobile) patch.mobile = String(j.data.mobile);
+      if (!c.auth.memberId && j.data.member_id) patch.memberId = String(j.data.member_id);
+      if (j.data.is_member !== undefined && j.data.is_member !== null) patch.isMember = j.data.is_member;
+      if (Object.keys(patch).length) persist(patch);
       return { ok: true, d: j.data };
     }
     return { ok: false, errMsg: (j && j.errMsg) || "查询会员资料失败" };
@@ -411,7 +462,7 @@ function alCreateClient(ctx, cfg, auth, deadline) {
 
   async function signConfig() {
     const j = await api("crm.activity.sign.in.config", {});
-    if (j && j.errCode === 10000 && j.data) return { ok: true, d: j.data };
+    if (alIsOk(j) && j.data) return { ok: true, d: j.data };
     return { ok: false, errMsg: (j && j.errMsg) || "查询签到状态失败" };
   }
 
@@ -430,22 +481,55 @@ function alTierName(key, d, daysInMonth) {
   return key;
 }
 
+function alTodaySigned(d, ymd) {
+  if (!d || !Array.isArray(d.list)) return null;
+  const item = d.list.filter(function (x) { return x && String(x.day) === ymd; })[0];
+  if (!item) return false;
+  return Number(item.is_sgin) === 1;
+}
+
 async function alRunSign(c, args, parts, lines) {
   const cfg0 = await c.signConfig();
   if (!cfg0.ok) {
     lines.push("签到：状态查询失败（" + cfg0.errMsg + "）");
     return;
   }
-  const beforeTask = cfg0.d.task || {};
-  const todayItem = (cfg0.d.list || []).filter(function (x) { return String(x.day) === parts.ymd; })[0];
-  const isSigned = !!(todayItem && Number(todayItem.is_sgin) === 1);
+  const beforeTask = (cfg0.d && cfg0.d.task) || {};
+  const signed0 = alTodaySigned(cfg0.d, parts.ymd);
+  const isSigned = signed0 === true;
 
-  async function afterDaily() {
+  async function afterDaily(signInfo) {
     const cfg1 = await c.signConfig();
     const cfgNow = cfg1.ok ? cfg1 : cfg0;
+    const nowSigned = cfg1.ok ? alTodaySigned(cfg1.d, parts.ymd) : null;
+    if (signInfo) {
+      const msg = signInfo.msg || "";
+      let line;
+      if (signInfo.ok) {
+        if (!signInfo.hasData) {
+          if (cfg1.ok && nowSigned === true) line = "签到：签到接口返回成功（无 data），复查确认今日已签到";
+          else if (cfg1.ok && nowSigned === false) line = "签到：签到接口返回成功（无 data），但复查仍未签到，结果待确认";
+          else line = "签到：签到接口返回成功（无 data），复查未完成，结果待确认";
+        } else if (cfg1.ok && nowSigned === true) {
+          line = signInfo.successText;
+        } else if (cfg1.ok && nowSigned === false) {
+          line = "签到：签到接口返回成功，但复查显示今日仍未签到，结果待确认";
+        } else {
+          line = "签到：签到接口返回成功，但复查失败（" + (cfg1.errMsg || "未知错误") + "），结果待确认";
+        }
+      } else if (signInfo.already) {
+        if (cfg1.ok && nowSigned === false) line = "签到：接口提示已签到（" + msg + "），但复查显示今日未签到";
+        else line = "签到：今日已签到（" + msg + "）";
+      } else if (cfg1.ok && nowSigned === true) {
+        line = "签到：接口报错（" + msg + "），但复查显示今日已签到";
+      } else {
+        line = "签到：失败（" + msg + "）";
+      }
+      lines.push(line);
+    }
     const fin = await alRunResign(c, args, parts, cfgNow, lines);
-    const finalTask = (fin.d && fin.d.task) || {};
-    const d = fin.d || cfgNow.d || {};
+    const finalTask = (fin && fin.d && fin.d.task) || {};
+    const d = (fin && fin.d) || cfgNow.d || {};
     const newly = [];
     ["sign_3", "sign_7", "sign_10", "sign_month"].forEach(function (k) {
       if (Number(beforeTask[k] || 0) === 0 && Number(finalTask[k] || 0) !== 0) {
@@ -461,10 +545,14 @@ async function alRunSign(c, args, parts, lines) {
 
   if (isSigned) {
     lines.push("签到：今日已签到（连续 " + (cfg0.d.sign_d || 0) + " 天）");
-    return afterDaily();
+    return afterDaily(null);
   }
   const sj = await c.api("crm.activity.sign.in.sign", {});
-  if (sj && sj.errCode === 10000 && sj.data) {
+  await alSleep(600);
+  const ok = alIsOk(sj);
+  const msg = (sj && sj.errMsg) || "未知错误";
+  let successText = "";
+  if (ok && sj.data) {
     const sd = sj.data;
     const t = Number(sd.type || 1);
     const pt = Number(sd.bonus);
@@ -477,30 +565,32 @@ async function alRunSign(c, args, parts, lines) {
       4: "签到成功并达成整月满签奖励"
     };
     const sub = sd.up_desc ? "（" + sd.up_desc + "）" : "";
-    lines.push("签到：" + (tagMap[t] || sd.up_title || "签到成功") + " " + ptTxt + sub);
-  } else {
-    const msg = (sj && sj.errMsg) || "未知错误";
-    if (/已签|重复|签到过/.test(msg)) lines.push("签到：今日已签到（" + msg + "）");
-    else lines.push("签到：失败（" + msg + "）");
+    successText = "签到：" + (tagMap[t] || sd.up_title || "签到成功") + " " + ptTxt + sub;
   }
-  await alSleep(600);
-  return afterDaily();
+  return afterDaily({
+    ok: ok,
+    hasData: !!(ok && sj.data),
+    successText: successText,
+    msg: msg,
+    already: !ok && /已签|重复|签到过/.test(msg)
+  });
 }
 
 async function alRunResign(c, args, parts, cfgNow, lines) {
   if (!args.autoResign) return cfgNow;
-  const wc = Number(cfgNow.d.week_count || 0);
+  const wc = Number((cfgNow.d && cfgNow.d.week_count) || 0);
   if (wc <= 0) {
     lines.push("补签：本周补签次数已用完（0次）");
     return cfgNow;
   }
   try {
     const ml = await c.api("crm.activity.sign.in.list", { month: parts.ym });
-    if (!ml || ml.errCode !== 10000 || !ml.data || !ml.data.list) {
-      lines.push("补签：月历查询失败");
+    if (!alIsOk(ml) || !ml.data || !Array.isArray(ml.data.list)) {
+      lines.push("补签：月历查询失败" + ((ml && ml.errMsg) ? "（" + ml.errMsg + "）" : ""));
       return cfgNow;
     }
     const missed = ml.data.list.filter(function (x) {
+      if (!x) return false;
       const dy = String(x.day || x.day2 || "").replace(/-/g, "");
       return dy.length === 8 && dy.slice(0, 6) === parts.yyyymm && dy < parts.ymd && Number(x.is_sgin) === 0;
     });
@@ -511,33 +601,43 @@ async function alRunResign(c, args, parts, cfgNow, lines) {
       return cfgNow;
     }
     const okDays = [];
-    let lastErr = "";
+    const failDays = [];
+    let firstErr = "";
     for (let i = 0; i < todo.length; i++) {
-      if (lastErr) break;
-      if (c.left() < 2000) { lastErr = "运行时间不足"; break; }
-      const item = todo[i];
+      if (c.left() < 2000) { firstErr = firstErr || "运行时间不足"; break; }
+      const item = todo[i] || {};
       const dy = String(item.day || item.day2 || "").replace(/-/g, "");
+      if (dy.length !== 8) continue;
       await alSleep(700);
       const rj = await c.api("crm.activity.sign.in.sign", { day: dy });
-      if (rj && rj.errCode === 10000) okDays.push(String(item.day2 || dy).slice(5));
-      else lastErr = (rj && rj.errMsg) || "补签失败";
+      if (alIsOk(rj)) {
+        okDays.push(String(item.day2 || dy).slice(5));
+      } else {
+        const label = String(item.day2 || dy).slice(5) || dy;
+        failDays.push(label);
+        if (!firstErr) firstErr = (rj && rj.errMsg) || "补签失败";
+      }
     }
     await alSleep(500);
     const cfg2 = await c.signConfig();
     const fin = cfg2.ok ? cfg2 : cfgNow;
     let txt = "补签：成功补 " + okDays.length + " 天";
     if (okDays.length) txt += "（" + okDays.join("、") + "）";
-    if (lastErr) txt += "，中断：" + lastErr;
-    txt += "；本周剩 " + Number(fin.d.week_count || 0) + " 次";
+    if (failDays.length) {
+      txt += "；失败 " + failDays.length + " 天（" + failDays.join("、") + (firstErr ? "，原因：" + firstErr : "") + "）";
+    } else if (firstErr) {
+      txt += "；中断：" + firstErr;
+    }
+    txt += "；本周剩 " + Number((fin.d && fin.d.week_count) || 0) + " 次";
     lines.push(txt);
     return fin;
   } catch (e) {
-    lines.push("补签：执行异常已跳过");
+    lines.push("补签：执行异常已跳过（" + alError(e).slice(0, 60) + "）");
     return cfgNow;
   }
 }
 
-async function alRunProfile(c, args, lines) {
+async function alRunProfile(c, args, parts, lines) {
   if (!args.autoProfile) {
     await c.detail();
     lines.push("资料任务：开关已关闭");
@@ -550,15 +650,20 @@ async function alRunProfile(c, args, lines) {
   }
   const sc = await c.signConfig();
   const d = res.d || {};
-  const cd = sc.ok ? Number((sc.d.task || {}).complete_data || 0) : -1;
+  const cd = sc.ok ? Number(((sc.d && sc.d.task) || {}).complete_data || 0) : -1;
   const perfectDone = (Number(d.is_perfect) === 1) || (cd > 0);
   if (perfectDone) {
     lines.push("资料100积分：资料已完善（任务已完成态）");
     return;
   }
+  const stBefore = alLoad(c.store, AL_STATE, {}) || {};
+  if (stBefore.lastProfileYmd === parts.ymd && stBefore.lastProfilePending) {
+    lines.push("资料100积分：今日已提交过、结果待确认（本轮跳过，避免重复提交）");
+    return;
+  }
   const given = args.given || {};
   const nick = given.nickName && args.nickName ? args.nickName :
-    (d.nickname || args.nickName || ("茶友" + Math.floor(1000 + Math.random() * 9000)));
+    (d.nickname || args.nickName || alStableNick(c));
   const gender = given.gender ? args.gender :
     ((d.gender !== undefined && d.gender !== null && d.gender !== "") ? d.gender : args.gender);
   const birthday = given.birthday ? args.birthday : (d.birthday || args.birthday);
@@ -584,12 +689,21 @@ async function alRunProfile(c, args, lines) {
   const res2 = await c.detail();
   const b1 = res2.ok ? Number(res2.d.bonus) : NaN;
   const isB = pf && pf.data ? Number(pf.data.is_bonus || 0) : 0;
-  if (pf && pf.errCode === 10000 && ((isFinite(b1) && isFinite(b0) && b1 > b0) || isB === 1)) {
+  const okPf = alIsOk(pf);
+  const markProfile = function (pending) {
+    const f = alLoad(c.store, AL_STATE, {}) || {};
+    f.lastProfileYmd = parts.ymd;
+    f.lastProfilePending = !!pending;
+    alSave(c.store, AL_STATE, f);
+  };
+  if (okPf && ((isFinite(b1) && isFinite(b0) && b1 > b0) || isB === 1)) {
     const gain = isFinite(b1) && isFinite(b0) && b1 > b0 ? (b1 - b0) : 100;
     lines.push("资料100积分：已自动完善资料并领取 +" + gain + "积分");
-  } else if (pf && pf.errCode === 10000) {
+    markProfile(false);
+  } else if (okPf) {
     const np = (res2.ok && res2.d.is_perfect !== undefined) ? res2.d.is_perfect : "?";
     lines.push("资料100积分：资料已提交（服务端未发分 is_bonus=" + isB + "，完善态=" + np + "）");
+    markProfile(true);
   } else {
     lines.push("资料100积分：提交失败（" + ((pf && pf.errMsg) || "未知错误") + "）");
   }
@@ -597,21 +711,24 @@ async function alRunProfile(c, args, lines) {
 
 async function alRunTasks(c, args, lines) {
   const c50 = await c.api("crm.activity.msg.check50", {});
-  if (c50 && c50.errCode === 10000 && c50.data) {
-    if (String(c50.data.is_sign) === "2") {
+  if (c50 && alIsOk(c50) && c50.data) {
+    const signFlag = String(c50.data.is_sign);
+    if (signFlag === "2") {
       await alSleep(400);
       const g50 = await c.api("crm.activity.msg.get50", {});
-      if (g50 && g50.errCode === 10000) {
+      if (g50 && alIsOk(g50)) {
         const pt = g50.data && g50.data.integral !== undefined ?
           Number(g50.data.integral) : (Number(c50.data.integral) || 50);
         lines.push("订阅保持奖励：领取成功 +" + pt + "积分");
       } else {
-        lines.push("订阅保持奖励：领取失败（" + ((g50 && g50.errMsg) || "") + "）");
+        lines.push("订阅保持奖励：领取失败（" + ((g50 && g50.errMsg) || "未知错误") + "）");
       }
+    } else {
+      lines.push("订阅保持奖励：状态 is_sign=" + (c50.data.is_sign === undefined ? "?" : c50.data.is_sign) +
+        "，未执行领取（仅 is_sign=2 时自动领）");
     }
-    lines.push("订阅保持奖励：50积分已领取");
   } else {
-    lines.push("订阅保持奖励：状态查询失败");
+    lines.push("订阅保持奖励：状态查询失败" + ((c50 && c50.errMsg) ? "（" + c50.errMsg + "）" : ""));
   }
 
   if (!args.shareTask) return;
@@ -624,15 +741,22 @@ async function alRunTasks(c, args, lines) {
   const wk = alWeekKey();
   if (!st.shareWeek || st.shareWeek.key !== wk) st.shareWeek = { key: wk, earned: 0, capped: false };
   if (Number(st.shareWeek.earned || 0) >= args.shareCap) st.shareWeek.capped = true;
-  if (st.shareWeek.capped) {
+  const saveShareWeek = function () {
     const fresh = alLoad(c.store, AL_STATE, {}) || {};
     fresh.shareWeek = st.shareWeek;
     alSave(c.store, AL_STATE, fresh);
+  };
+  if (st.shareWeek.capped) {
+    saveShareWeek();
     lines.push("分享积分：本周奖励已领满（上限 " + args.shareCap + " 积分）");
     return;
   }
   const ga = await c.api("crm.activity.get.in.all", {});
-  const bp = ga && ga.data && ga.data.bonus_prize_info ? ga.data.bonus_prize_info : {};
+  if (!(ga && alIsOk(ga) && ga.data)) {
+    lines.push("分享积分：活动信息查询失败（" + ((ga && ga.errMsg) || "未知错误") + "），未执行分享");
+    return;
+  }
+  const bp = ga.data.bonus_prize_info ? ga.data.bonus_prize_info : {};
   const actId = bp.id || "106";
   const actName = bp.name || "积分抽奖";
   let earnedRun = 0, cnt = 0, stopReason = "";
@@ -652,32 +776,41 @@ async function alRunTasks(c, args, lines) {
     });
     await alSleep(700);
     const dn = await c.detail();
-    if (sh && sh.errCode !== 10000) {
+    if (sh && !alIsOk(sh)) {
       const m = sh.errMsg || "领取受限";
-      if (/上限|最多|已达/.test(m)) { st.shareWeek.capped = true; stopReason = "cap"; }
-      else stopReason = m;
+      if (/上限|最多|已达/.test(m)) {
+        st.shareWeek.capped = true;
+        stopReason = "cap";
+        saveShareWeek();
+      } else {
+        stopReason = m;
+      }
       break;
     }
-    if (dn.ok && typeof dn.d.bonus === "number" && isFinite(bal) && dn.d.bonus > bal) {
-      const gain = dn.d.bonus - bal;
-      bal = dn.d.bonus;
+    const dnBonus = (dn.ok && dn.d && dn.d.bonus !== undefined && dn.d.bonus !== null) ? Number(dn.d.bonus) : NaN;
+    if (dn.ok && isFinite(dnBonus) && isFinite(bal) && dnBonus > bal) {
+      const gain = dnBonus - bal;
+      bal = dnBonus;
       earnedRun += gain;
       cnt++;
       st.shareWeek.earned = Number(st.shareWeek.earned || 0) + gain;
-      if (st.shareWeek.earned >= args.shareCap) { st.shareWeek.capped = true; stopReason = "cap"; break; }
+      if (st.shareWeek.earned >= args.shareCap) {
+        st.shareWeek.capped = true;
+        stopReason = "cap";
+      }
+      saveShareWeek();
+      if (st.shareWeek.capped) break;
       continue;
     }
-    if (dn.ok && typeof dn.d.bonus === "number" && isFinite(bal) && dn.d.bonus <= bal) {
-      st.shareWeek.capped = true;
-      stopReason = "cap";
+    if (dn.ok && isFinite(dnBonus) && isFinite(bal) && dnBonus <= bal) {
+      // 余额没涨只停本轮，不把「本周封顶」写死：可能是到账延迟 / 过期扣减
+      stopReason = "积分未增加（可能到账延迟或已达上限）";
       break;
     }
     stopReason = "积分变动确认超时";
     break;
   }
-  const fresh = alLoad(c.store, AL_STATE, {}) || {};
-  fresh.shareWeek = st.shareWeek;
-  alSave(c.store, AL_STATE, fresh);
+  saveShareWeek();
   let txt = "分享积分：";
   if (cnt > 0) txt += "完成 " + cnt + " 次，+" + earnedRun + "积分";
   else if (st.shareWeek.capped) txt += "本周已领满";
@@ -701,7 +834,7 @@ async function alMain(ctx) {
   const lines = [];
 
   if (!auth.token && !(auth.openid && auth.unionid)) {
-    notify("未获取到 CK", "请确认已加载重写并开启 MitM，打开「1点点 alittleTea+」小程序进入我的页面后再运行");
+    notify("未获取到 CK", "请确认模块已启用并开启 MitM，打开「1点点 alittleTea+」小程序进入「我的」或「签到」页后再运行");
     return;
   }
 
@@ -715,33 +848,53 @@ async function alMain(ctx) {
     notify("CK 失效且刷新失败", r.errMsg || "请重新打开「1点点 alittleTea+」小程序更新 CK");
     return;
   }
+  const refreshNote = (!r.ok && c.token && auth.openid && auth.unionid) ?
+    ("CK刷新：自动刷新失败（" + (r.errMsg || "未知错误") + "），本轮用已存 token 继续") : "";
 
   const d0 = await c.detail();
   if (!d0.ok) {
     notify("登录态校验失败", (d0.errMsg || "无效的token") + "；请打开一次「1点点 alittleTea+」小程序刷新 CK");
     return;
   }
-  if (Number(c.auth.isMember) === 2) {
+  if (Number(alReadMemberFlag(d0.d, c.auth.isMember)) === 2) {
     notify("非正式会员", "账号尚未开通一点点会员，请先在小程序完成入会");
     return;
   }
 
-  const startBonus = Number(d0.d.bonus);
-  const phone = alMaskPhone(d0.d.mobile || auth.mobile);
+  const startBonus = (d0.d && d0.d.bonus !== undefined && d0.d.bonus !== null) ? Number(d0.d.bonus) : NaN;
+  const phone = alMaskPhone((d0.d && d0.d.mobile) || auth.mobile || c.auth.mobile);
   const tag = phone || "会员账号";
 
-  await alRunSign(c, args, parts, lines);
-  await alRunProfile(c, args, lines);
-  await alRunTasks(c, args, lines);
-  await alSleep(800);
-  const df = await c.detail();
-  const fin = df.ok ? df.d : null;
-  if (fin && isFinite(startBonus) && typeof fin.bonus === "number" && fin.bonus !== startBonus) {
-    const diff = fin.bonus - startBonus;
-    lines.push("积分变动：" + (diff > 0 ? "+" : "") + diff + "（当前积分 " + fin.bonus + "）");
-  } else if (fin && typeof fin.bonus === "number") {
-    lines.push("当前积分：" + fin.bonus);
+  const safeStage = async function (label, fn) {
+    try {
+      await fn();
+    } catch (e) {
+      const msg = alError(e);
+      alLog(label + "阶段异常：" + msg);
+      lines.push(label + "阶段异常：" + String(msg).slice(0, 80));
+    }
+  };
+  await safeStage("签到", function () { return alRunSign(c, args, parts, lines); });
+  await safeStage("资料", function () { return alRunProfile(c, args, parts, lines); });
+  await safeStage("任务", function () { return alRunTasks(c, args, lines); });
+  if (refreshNote) lines.push(refreshNote);
+
+  let df = { ok: false, errMsg: "未查询" };
+  try {
+    await alSleep(800);
+    df = await c.detail();
+  } catch (e) {
+    lines.push("收尾查询异常：" + alError(e).slice(0, 60));
   }
+  const fin = df.ok ? df.d : null;
+  const finBonus = (fin && fin.bonus !== undefined && fin.bonus !== null) ? Number(fin.bonus) : NaN;
+  if (fin && isFinite(startBonus) && isFinite(finBonus) && finBonus !== startBonus) {
+    const diff = finBonus - startBonus;
+    lines.push("积分变动：" + (diff > 0 ? "+" : "") + diff + "（当前积分 " + finBonus + "）");
+  } else if (fin && isFinite(finBonus)) {
+    lines.push("当前积分：" + finBonus);
+  }
+  if (!lines.length) lines.push("执行完成（无任务输出）");
 
   notifyFull(AL_NAME + " · " + tag,
     lines[0] ? lines[0].replace(/^签到：/, "") : "执行完成",
