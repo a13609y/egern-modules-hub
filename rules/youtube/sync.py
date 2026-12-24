@@ -54,6 +54,14 @@ SOURCES = {
 }
 # 只允许从这两个仓库取源；出现别的仓库必须人工改白名单（防止被上游改成任意地址）
 ALLOWED_REPOS = {"IBL3ND/module", "IBL3ND/js"}
+
+# 上游新增、本仓库**明确不移植**的脚本：只做白名单跳过，未知脚本仍按原逻辑硬失败。
+# 跳过原因要写清楚，输出里会列出（skip=...），README 同步记录。
+SKIP_UPSTREAM_SCRIPTS = {
+    # 2026-12-23 上游 IBL3ND/js 新增：YouTube 顶部标签自定义（隐藏/改文字），
+    # 需要在 env_schema 里加 10 个新开关并另做适配，本仓库暂不移植（不影响去广告）。
+    "youtube-chip.js": "顶部标签自定义（测试版），未移植",
+}
 BRANCH = "main"
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -833,7 +841,7 @@ def lower_protocol(rules: list) -> list:
     return rules
 
 
-def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]:
+def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int, list]:
     try:
         data = yaml.safe_load(module_yaml)
     except yaml.YAMLError as e:
@@ -850,11 +858,16 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
     rewrites = convert_rewrites(data["rewrites"])
     n_rw = len(rewrites)
     scripts, seen_js = [], set()
+    skipped = []
     for s in data["scriptings"]:
         if len(s) != 1:
             raise SystemExit(f"[FAIL] scriptings 条目异常: {s}")
         kind, cfg = next(iter(s.items()))
         src = os.path.basename(cfg["script_url"].split("?")[0])
+        if src in SKIP_UPSTREAM_SCRIPTS:
+            skipped.append({"name": cfg.get("name"), "script": src,
+                            "why": SKIP_UPSTREAM_SCRIPTS[src]})
+            continue
         if src not in BUNDLE:
             raise SystemExit(f"[FAIL] 未登记的上游脚本 {src}，需人工复核")
         pkey, outfile = BUNDLE[src]
@@ -926,7 +939,7 @@ def build(module_yaml: str, js: dict, shas: dict) -> tuple[str, dict, dict, int]
 
     bundles = {BUNDLE_SRC[pkey]: bundle(pkey, js[pkey], shas)
                for pkey in ("request", "response", "dual_subs")}
-    return text, bundles, out, n_rw
+    return text, bundles, out, n_rw, [x["script"] for x in skipped]
 
 
 def _assert_oad(d: dict) -> None:
@@ -1060,7 +1073,7 @@ def main() -> None:
                         "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                         "bytes": len(text.encode("utf-8"))}
 
-    text, bundles, out, n_rw = build(up["module"], up, shas)
+    text, bundles, out, n_rw, skipped_names = build(up["module"], up, shas)
     verify(text, bundles, out, up, n_rw)
 
     files = {"youtube.yaml": text, **bundles}
@@ -1100,7 +1113,7 @@ def main() -> None:
                       "upstream_full": shas, "toggles": len(TOGGLE_KEYS),
                       "url_rewrites": n_rw, "scriptings": len(out["scriptings"]),
                       "bundles": sorted(bundles), "changed": sorted(changed),
-                      "check": check}, ensure_ascii=False))
+                      "skip": sorted(skipped_names), "check": check}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
