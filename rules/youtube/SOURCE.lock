@@ -28,9 +28,9 @@
     },
     "IBL3ND/module": {
       "branch": "main",
-      "commit": "fd5cc60c5e3f1c01f2a8b3b2e0dd50330aba6cc4",
+      "commit": "aa7587b26c9ef42f8116311d4ee1d39b18bf94f6",
       "resolved_by": "api:repos/IBL3ND/module/commits/main",
-      "committed_at": "2026-12-23T09:49:17Z",
+      "committed_at": "2026-12-24T12:35:45Z",
       "files": [
         {
           "path": "Egern-YouTube.yaml",
@@ -59,7 +59,7 @@
       "bytes": 151373
     },
     "youtube.yaml": {
-      "sha256": "c3fe9f6e81d47f55adfb7af42003ffcf0d7e432efcea7e6ff1bd4dfb26ad875f",
+      "sha256": "80aa095f2d0405ebc13ca307871518e0d4913b06d0e8809262093b927aa2c3ab",
       "bytes": 10995
     }
   }
