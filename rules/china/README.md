@@ -123,9 +123,8 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 - `concurrency: sync-china` + `cancel-in-progress: false` → 串行排队，不会两个任务互相踩；
 - **先校验后落盘**：`sync.py` 抓取 → 解析 → 校验全部通过才写文件，任何一步失败进程非零退出，
   工作流随即中止，仓库里保留上一版产物，订阅端继续用旧数据（不会出现「上游挂了 → 空规则集」）；
-- **与上一版比对**：读上一版 `china.yaml` 头部条数，任一类别变化超过阈值（后缀 ±5%、IPv4 ±10%、
-  IPv6 ±15%、精确 ±30% 或 ±30 条、正则/关键词 ±10/±20 条）直接失败，需人工确认后
-  `CHINA_ALLOW_BIG_CHANGE=1` 重跑；
+- **与上一版比对**：读上一版 `china.yaml` 头部条数，变化只打印 `[delta]` 日志，不做阈值拦截
+  （塌缩 / 爆量由总条数上下限与各源单独下限拦截）；
 - 生成结果是确定的（排序、无时间戳），内容没变 → `git status` 干净 → **不提交**，不产生空 commit；
 - 提交前再跑一次独立验收 `verify.py`；提交信息带 `[skip ci]`，不会自触发形成连环 run（`validate.yml` 因此跳过 bot 提交，靠 job 内的 `verify.py` 兜底）。
 
@@ -134,7 +133,7 @@ Egern 官方文档 [规则](https://egernapp.com/zh-CN/docs/configuration/rules/
 | 风险 | 拦截 |
 |---|---|
 | 上游残缺 / 改版 | 总条数下限（域名 ≥1500、IPv4 ≥1000、IPv6 ≥200）+ 各源单独下限：v2fly 后缀 ≥6000 / 精确 ≥20 / 正则 ≥1；felix 清单域名 ≥50000 |
-| 上游悄悄变差 | 与上一版产物比对条数，变化超过阈值即失败（见上节），需 `CHINA_ALLOW_BIG_CHANGE=1` 人工放行 |
+| 上游悄悄变差 | 日志打印与上一版条数差（`[delta]`，不拦截）；塌缩 / 爆量由总条数上下限与各源下限拦截 |
 | include 目标被删 / 改名 | v2fly `data/` 缺少任何被 include 的文件 → 硬失败（以前是 warn） |
 | 上游格式变化 | 坏行 / 跳过行超过 max(20 条, 0.5%) → 硬失败（IP 列表、felix 清单都查） |
 | 误展开成「全世界」 | 条数上限（域名 ≤150000、IPv4 ≤20000）+ IPv4 覆盖 ≤12% / IPv6 ≤1% |
@@ -154,8 +153,8 @@ sh rules/china/accept.sh           # 全量验收：幂等、上游 404、格式
 ```
 
 `accept.sh` 是刻意「反着测」的：注入 404、注入 HTML 假数据、注入 `0.0.0.0/0`、
-把上一版条数改成 999999、手工删掉 `no_resolve`、手工删掉一行的 `no-resolve`——每一种都必须被抓到。
-本地手工改了生成口径（例如第一次引入新上游）导致条数大幅变化时，用 `CHINA_ALLOW_BIG_CHANGE=1 python3 rules/china/sync.py` 重跑一次。
+把上一版条数改成 999999（应只告警、不失败）、手工删掉 `no_resolve`、手工删掉一行的 `no-resolve`——每一种都必须被抓到。
+条数大幅变化已不再需要人工放行：重跑一次，看一眼 `[delta]` 日志确认即可。
 
 依赖只有 Python 3 + PyYAML（`apk add py3-yaml` / `pip install pyyaml`）。
 

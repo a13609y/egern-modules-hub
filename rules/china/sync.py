@@ -28,7 +28,7 @@
   * 重试有限（默认 3 次，指数退避），总请求数约 4 个，且只跟随到这些主机（不跟随跨主机重定向）。
   * 先「抓取 → 解析 → 校验」全部通过，才写文件；任何一步失败都抛异常，
     磁盘上的旧产物保持原样（工作流据此不提交，订阅端继续用上一版）。
-  * 与上一版产物比条数：任一类别单次变化超过阈值就失败，需人工确认（CHINA_ALLOW_BIG_CHANGE=1 放行）。
+  * 与上一版产物比条数：只在日志打印 [delta] 变化，不拦截（拦截靠 LIMITS 绝对区间与各源单独下限）。
   * 输出完全确定（排序、无时间戳），同一上游重跑字节一致 → 工作流可以「无变化不提交」。
 """
 
@@ -121,16 +121,7 @@ LIMITS = {
 # 各上游单独的下限（某一份清单塌了不会因为另一份还够数而被掩盖）
 V2FLY_MIN = {"suffix": 6000, "exact": 20, "regex": 1}
 FELIX_MIN_DOMAINS = 50000   # felix 清单现约 10.8 万条
-# 与上一版产物比较条数（相对阈值, 绝对下限）；变化超过 max(相对×上版, 绝对) 就失败；
-# 设 CHINA_ALLOW_BIG_CHANGE=1 可放行（人工确认后用）
-MAX_DELTA = {
-    "suffix": (0.05, 500),
-    "exact": (0.30, 30),
-    "keyword": (1.0, 20),
-    "regex": (1.0, 10),
-    "ipv4": (0.10, 100),
-    "ipv6": (0.15, 100),
-}
+# 与上一版产物比较条数：只打印 [delta] 提示，不做阈值拦截（2026-12-25 按用户要求去掉）
 # 坏行 / 跳过行的容忍：超过 max(绝对下限, 比例×总行数) 即失败
 BAD_RATIO_MAX = 0.005
 BAD_ABS_MIN = 20
@@ -607,23 +598,17 @@ def previous_counts(path: Path):
 
 
 def check_delta(old, suffix, exact, keyword, regex, v4, v6):
-    """与上一版产物比较条数；任一类别变化超过阈值就失败（CHINA_ALLOW_BIG_CHANGE=1 可放行）。"""
+    """与上一版产物比较条数：只记录变化，不拦截（拦截靠 LIMITS 绝对区间与各源单独下限）。"""
     if old is None:
         return []
     now = {"suffix": len(suffix), "exact": len(exact), "keyword": len(keyword),
            "regex": len(regex), "ipv4": len(v4), "ipv6": len(v6)}
-    bad = []
-    for k, n in now.items():
-        o = old.get(k, 0)
-        ratio, floor = MAX_DELTA[k]
-        if abs(n - o) > max(floor, ratio * max(o, 1)):
-            bad.append(f"{k}: {o} → {n}（{n - o:+d}，超过阈值 ±{ratio:.0%}/±{floor}）")
-    if bad and os.environ.get("CHINA_ALLOW_BIG_CHANGE") != "1":
-        raise RuntimeError(
-            "与上一版产物条数变化过大，需人工确认（无误则加 CHINA_ALLOW_BIG_CHANGE=1 重跑）：\n    "
-            + "\n    ".join(bad)
-        )
-    return bad
+    out = []
+    for k, o in old.items():
+        n = now.get(k)
+        if n is not None and n != o:
+            out.append(f"{k}: {o} → {n}（{n - o:+d}）")
+    return out
 
 
 def write_if_changed(path: Path, text: str) -> bool:

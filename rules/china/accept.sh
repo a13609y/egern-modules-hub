@@ -5,7 +5,7 @@
 #   3 上游 404 → 非零退出且旧产物不变
 #   4 上游格式错乱 → 非零退出且旧产物不变
 #   5 上游塞 0.0.0.0/0 这种过宽段 → 硬失败、旧产物不动；少量跨族/坏行丢弃不失败
-#   5b 与上一版条数变化过大 → 硬失败；CHINA_ALLOW_BIG_CHANGE=1 放行
+#   5b 与上一版条数变化 → 只打 [delta] 日志，不拦截（塌缩由 LIMITS 拦）
 #   6 产物被手改（删 no_resolve / 塞 per-item no_resolve）→ verify.py 必须报错
 #   7 文本版漏 no-resolve / 混入 DOMAIN-REGEX → verify.py 必须报错
 set -u
@@ -91,16 +91,15 @@ else
 fi
 rm -rf "$T"
 
-echo "== 5b. 与上一版条数变化过大 → 硬失败；CHINA_ALLOW_BIG_CHANGE=1 可放行"
+echo "== 5b. 与上一版条数变化 → 只记 [delta] 日志，不拦截（塌缩仍由 LIMITS 拦）"
 T=$(mktemp -d)
-printf '# 后缀 999999 / 精确 0 / 关键词 0 / 正则 0\n# IPv4 1 段 / IPv6 1 段\n' > "$T/c.yaml"
+printf '# 后缀 999999 / 精确 0 / 关键词 0 / 正则 0
+# IPv4 1 段 / IPv6 1 段
+' > "$T/c.yaml"
 cp china.txt "$T/c.txt"
 CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" python3 sync.py >/tmp/t5c.log 2>&1
 rc=$?
-[ $rc -ne 0 ] && grep -q '变化过大' /tmp/t5c.log && ok "条数骤变被拦截（rc=$rc）" || bad "条数骤变居然通过（rc=$rc）"
-CHINA_ALLOW_BIG_CHANGE=1 CHINA_OUT_YAML="$T/c.yaml" CHINA_OUT_TXT="$T/c.txt" python3 sync.py >/tmp/t5d.log 2>&1
-rc=$?
-[ $rc -eq 0 ] && ok "CHINA_ALLOW_BIG_CHANGE=1 放行" || bad "放行开关无效（rc=$rc）"
+[ $rc -eq 0 ] && grep -q '\[delta\]' /tmp/t5c.log && ok "条数骤变不再拦截（rc=$rc）" || bad "条数骤变仍被拦截（rc=$rc）"
 rm -rf "$T"
 
 echo "== 6. 产物被手改 → verify.py 必须报错"
