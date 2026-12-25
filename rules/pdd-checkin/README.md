@@ -20,7 +20,7 @@ https://raw.githubusercontent.com/a13609y/egern-modules-hub/main/rules/pdd-check
    想用「消费券点亮」的话，再进一次「百亿补贴 → 消费券页（xbrand_special_sale）/ 点亮活动页（brand_activity_subsidy）」，让抓包脚本把 `encrypt_access_from` / `access_from` / 活动页地址记下来（点亮接口需要这些入口参数；没抓到时会尝试从记录的活动页自动刷新，仍缺则会通知提示去打开消费券页）。
 4. 之后每天按 `CRON`（默认 08:00）自动打卡 + 点亮；也可以到 Egern → 工具 → 脚本 → 找到「拼多多自动打卡」手动运行一次。
 
-> 没弹「CK 获取成功」：确认模块已启用、MITM 证书已信任，然后重新进一次打卡页；如果之前抓到过旧 CK，之后每次 token 变化会弹「CK 已更新」。
+> 没弹「CK 获取成功」：确认模块已启用、MITM 证书已信任，然后重新进一次打卡页；如果之前抓到过旧 CK，之后 token 变化会弹「CK 已更新」（60 秒内最多弹一次，凭证照常更新）。
 
 ## 模板参数（模块设置页可改）
 
@@ -29,7 +29,7 @@ YAML 里所有可变项都通过 `compat_arguments` + `{{{参数名}}}` 占位�
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `CAPTURE_DISABLED` | `false` | 开启 = 停用 CK 捕获脚本（不再监听拼多多请求）；已保存的 CK 仍可用于打卡。 |
-| `NOTIFY_CAPTURE` | `true` | 首次捕获 / 更新 CK 时是否通知。 |
+| `NOTIFY_CAPTURE` | `true` | 首次捕获 / 更新 CK 时是否通知。普通 token 变化 60 秒内只通知一次；补全成 token+uid 的「CK 获取成功」不受节流。 |
 | `CHECKIN_DISABLED` | `false` | 开启 = 停用定时任务（打卡和点亮一起停用），只保留 CK 捕获。 |
 | `LIGHT_DISABLED` | `false` | 开启 = 打卡后不执行消费券「点亮」浏览任务。 |
 | `NOTIFY_LIGHT` | `true` | 点亮结果 / 缺少入口参数等点亮通知是否弹出。 |
@@ -59,7 +59,7 @@ modules:
 ## 工作原理
 
 - **CK 捕获 + 保活**（`pdd-checkin-capture.js`，同时挂 `http_request` 和 `http_response`）：
-  只读请求头 / 响应头，不改请求也不改响应（返回 `undefined` 原样放行）。只抓到 token 还没抓到 `pdd_user_id` 时通知「CK 已捕获（待补全）」，两者都齐了（或后续请求补全）才通知「CK 获取成功」。匹配以下三类 URL：
+  只读请求头 / 响应头，不改请求也不改响应（返回 `undefined` 原样放行）。只抓到 token 还没抓到 `pdd_user_id` 时通知「CK 已捕获（待补全）」，两者都齐了（或后续请求补全）才通知「CK 获取成功」。打开 App 时很多请求会同时刷新登录态，普通 token 变化通知有 60 秒节流（state `lastCapNotifyAt`），同一分钟内只弹一条「CK 已更新」，凭证仍照常写回；「CK 获取成功」不受节流。匹配以下三类 URL：
 
   ```text
   ^https://m.pinduoduo.net/
@@ -94,6 +94,7 @@ modules:
 - 点亮会占任务时间（最多等待 `LIGHT_MAX_WAIT` 秒 + 请求重试）：默认 `RUN_TIMEOUT` 已从 120 提到 180；如果改小 `RUN_TIMEOUT`，脚本会按剩余预算缩短等待甚至跳过点亮。
 - 凭证时效：Cookie 在请求侧仍是合并（只增不减，除非响应 `Set-Cookie` 明确删除或切换账号整份清空）；`antiToken` / `ETag` 没有保存时间戳也没有过期策略——这些是上游原样保留，缺少可靠的拼多多侧有效期数据，暂不瞎猜；`lightEncrypt` 增加了 `start_task` 失败后刷新重试一次，但整体仍依赖抓包/活动页刷新。
 - **Cookie 3 天到期**：保活依赖拼多多服务端在响应里通过 `Set-Cookie` 续期。如果服务端不在打卡/点亮接口的响应里续期，只有打开拼多多 App / 打卡页时、带 `accesstoken` 头的请求响应才会把新 Cookie 抓回来——超过 3 天完全没打开过拼多多的话 CK 仍可能失效，需要重进一次打卡页。通知/落地页的 Cookie 只会更新普通 Cookie，不会覆盖登录 token（避免“通知 Cookie 点不了亮”把好 CK 顶掉）。这一点还没真机验证（需要跑到第 3-4 天看通知）。
+- 打开拼多多 App 时页面会发出大量请求，匹配三个域名的每个请求/响应都会各跑一次抓包脚本，Egern 日志页刷屏是正常现象（右侧 0/1 是脚本 console.log 条数，不是错误）。短时间 token 在旧/新值间交替时，state 保留最后一个请求写入的 token；若下一轮定时打卡报 CK 失效，重新打开一次会员打卡页即可。
 - 响应钩子匹配三个域名的响应（消息/通知路径除外；只看响应头、不读 body）；带 `Set-Cookie` 且值有变化时会整份写回 state。并发响应之间没有原子 CAS，极端情况下后写的同账号响应可能覆盖先写的值（通常是同一个账号的新值，风险低；切账号/换 token 已有归属校验兜底）。
 - 日志已去掉 uid 明文和响应 body 截断，只记 uid 掩码与 body 长度；`lightPageSeenAt` 仍按上游记录但当前只写不读；`accessFrom` 仍会被任意页面的 `access_from` 参数覆盖（上游原样）。
 - 21（点亮中）/ 25（点亮失败）等不可点亮状态在 `NOTIFY_LIGHT` 开启时每次 cron 触发都会通知；如果设了补跑 cron，同一天可能收到多次同类提示。

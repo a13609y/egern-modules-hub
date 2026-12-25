@@ -2,7 +2,7 @@
 @Name：拼多多打卡 · CK 抓取
 @Author：TG@ZenMoFiShi（原 QX 脚本）；Egern 原生化：a13609y
 @date 2026-12-19
-@version 1.1.3
+@version 1.1.4
 
 由 pdd-checkin.yaml 的 http_request 调用（Egern 原生 ctx 写法）。
 拦截 m.pinduoduo.net / api.pinduoduo.com/api/ / mobile.yangkeduo.com 的请求，
@@ -47,6 +47,10 @@
 @version 1.1.3（消息/通知接口隔离）：
   - `/api/.../message/`（如 api.pinduoduo.com/api/rainbow/message/sync）和 notification/notify 路径
     不参与抓包：请求头不写 state、响应 Set-Cookie 也不吸收，避免消息/通知 Cookie 污染可用于点亮的 CK。
+@version 1.1.4（通知节流）：
+  - 打开 App 刷新登录态时多个请求短时间连续带新 token，之前每个请求都会弹「CK 已更新」；
+    现在普通 token 变化通知加 60 秒节流（state.lastCapNotifyAt），60 秒内只通知一次、凭证照常更新；
+    补全成 token+uid 的「CK 获取成功」不受节流。
 */
 const PDD_NAME = "拼多多打卡";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
@@ -396,21 +400,33 @@ function pddCaptureRequest(ctx, req) {
   const tokenChanged = !!(st.token && st.token !== oldToken);
   const wasComplete = accountSwitched ? false : !!(oldToken && oldUid);
   const isComplete = !!(st.token && st.uid);
+  const becameComplete = !wasComplete && isComplete;
+  let capNotify = null;
   if (dirty) {
-    st.updatedAt = Date.now();
-    pddSave(ctx, st);
-    if (tokenChanged || (!wasComplete && isComplete)) {
+    const now = Date.now();
+    st.updatedAt = now;
+    if (tokenChanged || becameComplete) {
       pddLog("CK 已" + (tokenChanged ? (oldToken ? "更新" : "获取") : "补全") + "，Cookie 项数=" +
         Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无") +
         "，uid=" + (st.uid ? "有" : "无"));
-      if (!wasComplete && isComplete) {
-        pddNotify(ctx, "CK 获取成功", "登录凭证已自动保存，每日自动打卡");
-      } else if (tokenChanged && oldToken) {
-        pddNotify(ctx, "CK 已更新", "已捕获新的登录凭证");
-      } else if (tokenChanged && !oldToken) {
-        pddNotify(ctx, "CK 已捕获（待补全）", "已获取登录凭证，还缺 pdd_user_id；请再打开一次拼多多百亿补贴会员打卡页");
+      const lastNotifyAt = Number(st.lastCapNotifyAt || 0);
+      if (becameComplete) {
+        // 补全成 token+uid 是关键状态，不受 60 秒节流
+        st.lastCapNotifyAt = now;
+        capNotify = ["CK 获取成功", "登录凭证已自动保存，每日自动打卡"];
+      } else if (now - lastNotifyAt >= 60000) {
+        st.lastCapNotifyAt = now;
+        if (tokenChanged && oldToken) {
+          capNotify = ["CK 已更新", "已捕获新的登录凭证"];
+        } else if (tokenChanged && !oldToken) {
+          capNotify = ["CK 已捕获（待补全）", "已获取登录凭证，还缺 pdd_user_id；请再打开一次拼多多百亿补贴会员打卡页"];
+        }
+      } else {
+        pddLog("CK 捕获通知已节流（60 秒内已通知过，本次只更新凭证不通知）");
       }
     }
+    pddSave(ctx, st);
+    if (capNotify) pddNotify(ctx, capNotify[0], capNotify[1]);
   }
 }
 

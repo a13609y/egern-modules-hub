@@ -229,6 +229,38 @@ const BASE_STATE = {
   check('capture: NOTIFY_CAPTURE 默认开（无 env 也通知）', r.notifications.length === 1, r.notifications);
 }
 
+{
+  // token 变化通知 60 秒节流
+  const r1 = await runCapture(BASE_STATE, {
+    url: 'https://m.pinduoduo.net/foo',
+    headers: headersOf({ accesstoken: 'tok-new-1' })
+  });
+  check('capture: token 变化通知并写 lastCapNotifyAt', r1.notifications.length === 1 &&
+    typeof r1.state.lastCapNotifyAt === 'number', r1);
+  const r2 = await runCapture(r1.state, {
+    url: 'https://m.pinduoduo.net/foo',
+    headers: headersOf({ accesstoken: 'tok-new-2' })
+  });
+  check('capture: 60 秒内再次变化只更新 token 不重复通知', r2.notifications.length === 0 && r2.state.token === 'tok-new-2', r2);
+  const stOld = Object.assign({}, r2.state, { lastCapNotifyAt: Date.now() - 61000 });
+  const r3 = await runCapture(stOld, {
+    url: 'https://m.pinduoduo.net/foo',
+    headers: headersOf({ accesstoken: 'tok-new-3' })
+  });
+  check('capture: 超过 60 秒后 token 变化恢复通知', r3.notifications.length === 1 &&
+    r3.notifications[0].subtitle === 'CK 已更新', r3.notifications);
+}
+{
+  // 补全成 token+uid 的「CK 获取成功」不受节流
+  const st = { token: 'tok-old', cookies: { PDDAccessToken: 'tok-old' }, lastCapNotifyAt: Date.now() };
+  const r = await runCapture(st, {
+    url: 'https://m.pinduoduo.net/x?pdduid=888',
+    headers: headersOf({ cookie: 'pdd_user_id=888', accesstoken: 'tok-ok' })
+  });
+  check('capture: 补全 CK 获取成功不受节流', r.notifications.length === 1 &&
+    r.notifications[0].subtitle === 'CK 获取成功', r.notifications);
+}
+
 // ════════════════ 打卡脚本 ════════════════
 {
   const rig = makeCheckinRig({}, {}, async () => ({ body: {} }));
