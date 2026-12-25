@@ -2,8 +2,8 @@
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 口径：中国大陆；v2fly 标 @!cn 的海外站（felix 同名的也剔除）不进直连
-# 后缀 108128 / 精确 6 / 关键词 0 / 正则 3
-# IPv4 4111 段 / IPv6 1293 段
+# 后缀 108066 / 精确 6 / 关键词 0 / 正则 3
+# IPv4 4109 段 / IPv6 1536 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
 no_resolve: true
@@ -303,7 +303,6 @@ domain_suffix_set:
   - 027zikao.com
   - 027zpw.com
   - 028-xhxgt.com
-  - 0289kh1448.xin
   - 028csc.com
   - 028desite.com
   - 028f.com
@@ -906,7 +905,6 @@ domain_suffix_set:
   - 0leb5s268.xin
   - 0lircg1235.xin
   - 0m7eaq04292.xin
-  - 0mbvyf1437.xin
   - 0me14c18373.xin
   - 0mfqi124198.xin
   - 0mk9ht2449.xin
@@ -3878,7 +3876,6 @@ domain_suffix_set:
   - 3dmgame.net
   - 3dmjiasu.com
   - 3dmomoda.com
-  - 3dmxku.com
   - 3doe.com
   - 3dsjw.com
   - 3dsnail.com
@@ -4253,7 +4250,6 @@ domain_suffix_set:
   - 45inst.com
   - 45io.com
   - 45it.com
-  - 45ns.com
   - 45r.com
   - 45te.com
   - 45win.com
@@ -4887,7 +4883,6 @@ domain_suffix_set:
   - 51quzhe.com
   - 51race.com
   - 51rc.com
-  - 51read.site
   - 51recovery.com
   - 51rencai.com
   - 51render.com
@@ -6593,7 +6588,6 @@ domain_suffix_set:
   - 7172737.com
   - 7176.com
   - 717c.com
-  - 717down.com
   - 71908.com
   - 7192.com
   - 719400.com
@@ -7027,7 +7021,6 @@ domain_suffix_set:
   - 7yylucky.com
   - 7yz.com
   - 7yzone.com
-  - 7z4bz6e2cp.world
   - 7zhan.com
   - 7zkj.com
   - 7zm.com
@@ -7230,7 +7223,6 @@ domain_suffix_set:
   - 848.tv
   - 849558.com
   - 84ke.com
-  - 84ktv.com
   - 84ny.com
   - 850718.xyz
   - 85229666.com
@@ -7980,6 +7972,7 @@ domain_suffix_set:
   - 95081.com
   - 950901.com
   - 95095.com
+  - 950k835945.cc
   - 95105105.com
   - 95105369.com
   - 95105555.com
@@ -8548,8 +8541,6 @@ domain_suffix_set:
   - a5j.cc
   - a5lt.com
   - a5xiazai.com
-  - a6api.com
-  - a6api.vip
   - a6h8.com
   - a700in.ren
   - a766.com
@@ -9585,7 +9576,6 @@ domain_suffix_set:
   - aier0771.com
   - aier0775.com
   - aierchina.com
-  - aierfano.com
   - aierhb.com
   - aierhs.com
   - aierlz.com
@@ -9797,7 +9787,6 @@ domain_suffix_set:
   - aiqianxq.com
   - aiqibaba.com
   - aiqicha.com
-  - aiqiche.com
   - aiqin.com
   - aiqisoft.com
   - aiqiye.cc
@@ -10879,7 +10868,6 @@ domain_suffix_set:
   - annhe.net
   - anniekids.net
   - annil.com
-  - annoron.com
   - annto.com
   - annuoxun.com
   - anoah.com
@@ -11039,7 +11027,6 @@ domain_suffix_set:
   - anyelse.com
   - anyew.com
   - anyforprint.com
-  - anyforweb.com
   - anygame.info
   - anyihua.com
   - anyimai.com
@@ -11817,7 +11804,6 @@ domain_suffix_set:
   - ataokeji.com
   - atatech.org
   - atats.shop
-  - atbug.com
   - atc-sh.com
   - atcc360.com
   - atchip.com
@@ -13308,7 +13294,6 @@ domain_suffix_set:
   - bbaod.com
   - bbaqw.com
   - bbb1415.com
-  - bbbaaa.com
   - bbbao.com
   - bbbcdns.com
   - bbbtgo.com
@@ -15386,7 +15371,6 @@ domain_suffix_set:
   - blackbirdsport.com
   - blackdir.com
   - blackdragon.com
-  - blackeep.com
   - blackh4t.org
   - blackint3.com
   - blackluxury.com
@@ -16246,7 +16230,6 @@ domain_suffix_set:
   - btclass.net
   - btcqingbao.com
   - btcside.com
-  - btcwatch.com
   - btcxue.com
   - btd56.com
   - btdair.com
@@ -16860,7 +16843,6 @@ domain_suffix_set:
   - c4006.com
   - c4008.com
   - c437dfd45f96b488.com
-  - c4752e8a51.vip
   - c4d.live
   - c4datc.com
   - c4dcn.com
@@ -17227,7 +17209,6 @@ domain_suffix_set:
   - cankao100.com
   - cankaoshouce.com
   - cankaoxiaoxi.com
-  - cankaoxx.com
   - canlanjy.com
   - canonpumps.com
   - canpoint.net
@@ -18730,7 +18711,6 @@ domain_suffix_set:
   - cgufo.com
   - cguiw.com
   - cgutech.com
-  - cgvoo.com
   - cgwang.com
   - cgwenjian.com
   - cgwic.com
@@ -20602,7 +20582,6 @@ domain_suffix_set:
   - chinese-no1.com
   - chinese315.org
   - chineseacc.com
-  - chineseafs.org
   - chineseall.com
   - chinesechip.com
   - chinesecio.com
@@ -20710,7 +20689,6 @@ domain_suffix_set:
   - chn-das.com
   - chn0769.com
   - chn112.com
-  - chnart.com
   - chnau99999.com
   - chnboxing.com
   - chnbsg.com
@@ -24681,7 +24659,6 @@ domain_suffix_set:
   - ctfile.net
   - ctfmall.com
   - ctfo.com
-  - ctftools.com
   - ctfund.com
   - ctgapp.com
   - ctgcdn.biz
@@ -25430,7 +25407,6 @@ domain_suffix_set:
   - dachkj.com
   - dachuanchina.com
   - dachuizichan.com
-  - dachun.tv
   - dada114.net
   - dada360.com
   - dadaabc.com
@@ -26391,7 +26367,6 @@ domain_suffix_set:
   - ddzui.com
   - ddzuwu.com
   - de-ele.com
-  - de-moe.org
   - de-tencentclb.cloud
   - de-tencentclb.com
   - de-tencentclb.net
@@ -30483,7 +30458,6 @@ domain_suffix_set:
   - emeok.com
   - emepu.com
   - emeratech.com
-  - emergencyexit.xyz
   - emfuture.com
   - eminsheng.com
   - emjianshen.com
@@ -32740,7 +32714,6 @@ domain_suffix_set:
   - firsunbioscience.com
   - firwinds.site
   - fiscan007.com
-  - fisdhu.com
   - fish2bird.com
   - fish3000.com
   - fishcn.com
@@ -34271,7 +34244,6 @@ domain_suffix_set:
   - fzjxr.com
   - fzjxw.com
   - fzkjg.com
-  - fzl7.com
   - fzlawyers.net
   - fzlft.com
   - fzlizhi.net
@@ -35624,7 +35596,6 @@ domain_suffix_set:
   - getquicker.net
   - getrebuild.com
   - getsays.com
-  - getsurfboard.com
   - gettopacoustic.com
   - getu.fun
   - getui.com
@@ -37945,7 +37916,6 @@ domain_suffix_set:
   - guwenxuexi.com
   - guwu121.com
   - guxiang.com
-  - guxunw.com
   - guyizisha.com
   - guyuehe.com
   - guyuehome.com
@@ -41032,6 +41002,7 @@ domain_suffix_set:
   - haoayi.xyz
   - haobangni.com
   - haobangscm.com
+  - haobird.site
   - haobtc.com
   - haocai.com
   - haocaiqi.net
@@ -41696,7 +41667,6 @@ domain_suffix_set:
   - hbrdt.com
   - hbrebond.com
   - hbriso.com
-  - hbrmhospital.com
   - hbrsks.co
   - hbrsks.net
   - hbrsksw.com
@@ -42588,7 +42558,6 @@ domain_suffix_set:
   - heweather.net
   - hewebgl.com
   - heweifurniture.com
-  - hewukeji.com
   - hexaamc.com
   - hexagonsemi.com
   - hexchip.com
@@ -43006,7 +42975,6 @@ domain_suffix_set:
   - hifi168.com
   - hificat.com
   - hifidiy.net
-  - hifime.net
   - hifiok.com
   - hifishuo.com
   - hifiveai.com
@@ -44408,7 +44376,6 @@ domain_suffix_set:
   - hotdb.com
   - hoteamsoft.com
   - hoteastday.com
-  - hotelbaijin.com
   - hotelcis.com
   - hotelgg.com
   - hotelincn.com
@@ -45018,7 +44985,6 @@ domain_suffix_set:
   - huacolor.com
   - huada120.com
   - huadachem.com
-  - huadan.com
   - huadehyd.com
   - huaderack.com
   - huadian360.com
@@ -45316,7 +45282,6 @@ domain_suffix_set:
   - huaqiaobang.com
   - huaqidigital.com
   - huaqin.com
-  - huaqinchi.com
   - huaqingkeji.net
   - huaqingtax.com
   - huaqiu.com
@@ -45633,7 +45598,6 @@ domain_suffix_set:
   - huichenglawyer.com
   - huichengy.com
   - huichewang.com
-  - huichongduo.com
   - huichuangjialife.com
   - huichuangzhanlan.com
   - huida18.com
@@ -47234,7 +47198,6 @@ domain_suffix_set:
   - iappsign.com
   - iappstoday.com
   - iapptry.com
-  - iars-wuhan.com
   - iask-media.com
   - iask.com
   - iask.in
@@ -48279,7 +48242,6 @@ domain_suffix_set:
   - ilinyi.net
   - ilixiangguo.com
   - iliyu.com
-  - illl.xyz
   - ilmgq.com
   - ilohas.com
   - iloli.bid
@@ -50100,7 +50062,6 @@ domain_suffix_set:
   - jc315.com
   - jc35.com
   - jc56.com
-  - jc615cezcq.world
   - jc808.com
   - jc85.com
   - jc88.net
@@ -51156,7 +51117,6 @@ domain_suffix_set:
   - jiejichengshi.com
   - jiejing.fun
   - jiekenmould.com
-  - jiekon.com
   - jiekou.ltd
   - jieku.com
   - jielaigroup.com
@@ -52034,7 +51994,6 @@ domain_suffix_set:
   - jiuyangongshe.com
   - jiuyaowangluo.com
   - jiuyejia.com
-  - jiuyew.com
   - jiuyezhinan.com
   - jiuyf.com
   - jiuyi120.com
@@ -57929,7 +57888,6 @@ domain_suffix_set:
   - letwind.com
   - letwx.com
   - leuok.com
-  - leux.net
   - levcauto.com
   - levect.com
   - level8cases.com
@@ -58457,7 +58415,6 @@ domain_suffix_set:
   - lih-invest.com
   - lihang-expo.com
   - lihaoshuyuan.com
-  - liheiat.xyz
   - liheng1688.com
   - lihengjh.com
   - lihong.net
@@ -59016,7 +58973,6 @@ domain_suffix_set:
   - liulixuexiao.com
   - liulj.com
   - liulv.net
-  - liumapp.com
   - liumeinet.com
   - liuming.work
   - liumuzulin.com
@@ -60200,7 +60156,6 @@ domain_suffix_set:
   - luohanyu.cc
   - luohuedu.net
   - luojiaci.net
-  - luojiadeyi.com
   - luojilab.com
   - luojiweiye.com
   - luokuang.com
@@ -60295,7 +60250,6 @@ domain_suffix_set:
   - luxuanart.com
   - luxuqing.com
   - luxurybrandmall.com
-  - luxurychina.org
   - luxurymany.com
   - luxuryshopwatch.com
   - luxvisions-inno.com
@@ -61398,7 +61352,6 @@ domain_suffix_set:
   - mantianfei.net
   - mantusy.com
   - manulife-sinochem.com
-  - manuscripk.com
   - manwahholdings.com
   - manxing.net
   - manxiu-law.com
@@ -63591,7 +63544,6 @@ domain_suffix_set:
   - modevol.com
   - modian.com
   - modianverse.com
-  - modificatiy.com
   - modooplay.com
   - modouwangluo.com
   - modstart.com
@@ -66726,7 +66678,6 @@ domain_suffix_set:
   - nndegas.com
   - nndims.com
   - nndj168.com
-  - nndjxcl.com
   - nndsj.co
   - nndssk.com
   - nnduyi.com
@@ -67407,7 +67358,6 @@ domain_suffix_set:
   - nuoshell.com
   - nuoshou2023.com
   - nuosike.com
-  - nuoxun.com
   - nuoyasite.com
   - nuoye.xyz
   - nuozhensh.com
@@ -70936,7 +70886,6 @@ domain_suffix_set:
   - q6u.com
   - q88b.net
   - q88c.net
-  - q96bq8m39p.world
   - qa114.com
   - qacctv.com
   - qacn.net
@@ -72236,7 +72185,6 @@ domain_suffix_set:
   - qjwhzs.com
   - qjxgold.com
   - qjxns.com
-  - qjystang.com
   - qjzl.com
   - qjzyy.com
   - qk01.cc
@@ -74649,7 +74597,6 @@ domain_suffix_set:
   - roudns.com
   - rouexdmv.com
   - roujiaosuo.com
-  - roukabz.com
   - roule.org
   - roundexpo.com
   - roundyule.com
@@ -75608,7 +75555,6 @@ domain_suffix_set:
   - sast.fun
   - sast.net
   - sat0.net
-  - satellitestress.st
   - satgssb.com
   - sator.tech
   - satpro.com
@@ -76052,7 +75998,6 @@ domain_suffix_set:
   - scrsw.net
   - scrsy.net
   - scrumcn.com
-  - scs-jianyu.com
   - scscms.com
   - scsddyf.com
   - scsdzxh.org
@@ -76336,7 +76281,6 @@ domain_suffix_set:
   - sdhydl.com
   - sdhynytc.com
   - sdhzgs.com
-  - sdi23.com
   - sdiandian.com
   - sdiccapital.com
   - sdicgdny.com
@@ -76875,7 +76819,6 @@ domain_suffix_set:
   - senmiaoliuxue.com
   - senmiaoschool.com
   - senmuse.com
-  - senorsen.com
   - senpian.com
   - senra.me
   - sense-hk.com
@@ -77432,7 +77375,6 @@ domain_suffix_set:
   - shanghaivet.com
   - shanghaiwater.com
   - shanghaiweicon.com
-  - shanghaixuejia.com
   - shanghaiyinyang.com
   - shanghaiyk.com
   - shanghaiyouxi.com
@@ -78155,7 +78097,6 @@ domain_suffix_set:
   - shibor.org
   - shicai.biz
   - shicaidai.com
-  - shicaizhanlan.com
   - shicehao.com
   - shichangbu.com
   - shicheng6.com
@@ -84709,6 +84650,7 @@ domain_suffix_set:
   - tegoushe.com
   - tegvzpvz.com
   - tehang.com
+  - tehd2r.com
   - tehlin-bj.com
   - tehub.com
   - tehuituan.com
@@ -85106,7 +85048,6 @@ domain_suffix_set:
   - terminus.io
   - terose.com
   - terra-master.com
-  - terrabbs.ink
   - terran.tech
   - terransforce.com
   - terratribes.com
@@ -88465,7 +88406,6 @@ domain_suffix_set:
   - ukpathway.com
   - ukqu.com
   - ukrainevisacenter.com
-  - ukubang.com
   - ukui.org
   - ukusk12.com
   - ukvisacenterd.com
@@ -96446,7 +96386,6 @@ domain_suffix_set:
   - xintiaogroup.com
   - xintiaolv.com
   - xintiaoyouxi.com
-  - xintongwang.com
   - xintuan.com
   - xintucdn.com
   - xintuosoft.com
@@ -97360,7 +97299,6 @@ domain_suffix_set:
   - xn--zfr164b
   - xn--zfru1ggxt.fun
   - xn0.cc
-  - xn121.com
   - xna8.com
   - xnara.org
   - xnb.me
@@ -97765,7 +97703,6 @@ domain_suffix_set:
   - xuebangsoft.com
   - xuebasou.com
   - xuebawang.net
-  - xuecaijie.com
   - xuecan.net
   - xueche.com
   - xuechebu.com
@@ -99943,7 +99880,6 @@ domain_suffix_set:
   - yigoonet.com
   - yigouu.com
   - yiguanba.com
-  - yiguanghuagong.com
   - yiguo.com
   - yihafo.com
   - yihaikerry.net
@@ -100289,7 +100225,6 @@ domain_suffix_set:
   - yinmaojx.com
   - yinmishu.com
   - yinning.vip
-  - yinongtao.com
   - yinpiao.com
   - yinqiao.com
   - yinqiaogroup.com
@@ -100308,6 +100243,7 @@ domain_suffix_set:
   - yinuoedu.net
   - yinuofuli.com
   - yinuotech.com
+  - yinxhu.com
   - yinxiang.com
   - yinxiangart.com
   - yinxianggame.com
@@ -100361,6 +100297,7 @@ domain_suffix_set:
   - yiqi.com
   - yiqi35.com
   - yiqi4.com
+  - yiqiaigc.com
   - yiqianbao.com
   - yiqianbao.net
   - yiqianlian.com
@@ -103937,6 +103874,7 @@ domain_suffix_set:
   - zen-est.com
   - zencheer.com
   - zengenti.com
+  - zengjt.com
   - zengjunpeng.com
   - zengjunyin.com
   - zenglong3d.com
@@ -105604,7 +105542,6 @@ domain_suffix_set:
   - zhugeculture.com
   - zhugefang.com
   - zhugeio.com
-  - zhugejianzhi.com
   - zhugexuetang.com
   - zhuhai-holitel.com
   - zhuhaidutyfree.com
@@ -106605,6 +106542,7 @@ domain_suffix_set:
   - zjxindongyang.com
   - zjxindu.com
   - zjxinghe.com
+  - zjxingyun.xin
   - zjxinyun.com
   - zjxjrc.com
   - zjxlmb.com
@@ -110208,7 +110146,6 @@ ip_cidr_set:
   - 43.248.244.0/22
   - 43.249.136.0/22
   - 43.249.144.0/22
-  - 43.249.168.0/22
   - 43.249.192.0/22
   - 43.249.236.0/22
   - 43.250.4.0/22
@@ -111645,7 +111582,6 @@ ip_cidr_set:
   - 103.48.235.0/24
   - 103.49.176.0/24
   - 103.53.126.0/24
-  - 103.53.208.0/24
   - 103.53.211.0/24
   - 103.57.139.0/24
   - 103.59.151.0/24
@@ -112270,35 +112206,88 @@ ip_cidr6_set:
   - 240c:c000::/20
   - 240d:4000::/21
   - 240e::/21
-  - 240a:a400::/22
   - 240a:ac00::/22
   - 240c:4000::/22
   - 240e:c00::/22
   - 2408:4200::/23
-  - 240a:a200::/23
-  - 240a:aa00::/23
   - 240e:a00::/23
   - 2408:4100::/24
   - 240a:2000::/24
-  - 240a:a100::/24
   - 240a:a900::/24
   - 240e:800::/24
   - 2408:4080::/25
-  - 240a:a080::/25
+  - 240a:a100::/25
   - 240a:a880::/25
   - 240e:980::/25
   - 2408:4040::/26
   - 240a:4280::/26
   - 240a:a040::/26
+  - 240a:a0c0::/26
+  - 240a:a240::/26
+  - 240a:a2c0::/26
+  - 240a:a340::/26
+  - 240a:a4c0::/26
+  - 240a:a640::/26
   - 240a:a840::/26
+  - 240a:aa80::/26
+  - 240a:ab00::/26
   - 240e:900::/26
   - 2408:4020::/27
   - 240a:42c0::/27
+  - 240a:a080::/27
+  - 240a:a180::/27
+  - 240a:a1e0::/27
+  - 240a:a200::/27
+  - 240a:a2a0::/27
+  - 240a:a3a0::/27
+  - 240a:a3c0::/27
+  - 240a:a400::/27
+  - 240a:a620::/27
+  - 240a:a6a0::/27
+  - 240a:a6c0::/27
+  - 240a:a760::/27
+  - 240a:a7e0::/27
+  - 240a:aa20::/27
+  - 240a:aa40::/27
+  - 240a:aac0::/27
+  - 240a:ab60::/27
   - 240e:940::/27
   - 2400:dd00::/28
   - 2408:84f0::/28
   - 240a:42e0::/28
   - 240a:a010::/28
+  - 240a:a0a0::/28
+  - 240a:a1a0::/28
+  - 240a:a1c0::/28
+  - 240a:a230::/28
+  - 240a:a280::/28
+  - 240a:a320::/28
+  - 240a:a380::/28
+  - 240a:a420::/28
+  - 240a:a440::/28
+  - 240a:a470::/28
+  - 240a:a490::/28
+  - 240a:a4b0::/28
+  - 240a:a530::/28
+  - 240a:a540::/28
+  - 240a:a570::/28
+  - 240a:a5a0::/28
+  - 240a:a5d0::/28
+  - 240a:a5e0::/28
+  - 240a:a610::/28
+  - 240a:a680::/28
+  - 240a:a710::/28
+  - 240a:a730::/28
+  - 240a:a740::/28
+  - 240a:a780::/28
+  - 240a:a7a0::/28
+  - 240a:a7c0::/28
+  - 240a:aa00::/28
+  - 240a:aaf0::/28
+  - 240a:ab90::/28
+  - 240a:abb0::/28
+  - 240a:abc0::/28
+  - 240a:abf0::/28
   - 240e:960::/28
   - 2400:a980::/29
   - 2408:4008::/29
@@ -112311,9 +112300,52 @@ ip_cidr6_set:
   - 2408:8748::/29
   - 240a:42f0::/29
   - 240a:a000::/29
+  - 240a:a020::/29
   - 240a:a038::/29
+  - 240a:a0b0::/29
+  - 240a:a1b8::/29
+  - 240a:a1d0::/29
+  - 240a:a228::/29
+  - 240a:a290::/29
+  - 240a:a300::/29
+  - 240a:a310::/29
+  - 240a:a330::/29
+  - 240a:a390::/29
+  - 240a:a3e0::/29
+  - 240a:a430::/29
+  - 240a:a458::/29
+  - 240a:a460::/29
+  - 240a:a488::/29
+  - 240a:a4a0::/29
+  - 240a:a508::/29
+  - 240a:a518::/29
+  - 240a:a520::/29
+  - 240a:a580::/29
+  - 240a:a590::/29
+  - 240a:a5b8::/29
+  - 240a:a5c8::/29
+  - 240a:a5f0::/29
+  - 240a:a608::/29
+  - 240a:a690::/29
+  - 240a:a6e0::/29
+  - 240a:a6f0::/29
+  - 240a:a700::/29
+  - 240a:a728::/29
+  - 240a:a758::/29
+  - 240a:a790::/29
+  - 240a:a7b8::/29
+  - 240a:a7d8::/29
   - 240a:a810::/29
   - 240a:a838::/29
+  - 240a:aa10::/29
+  - 240a:aa68::/29
+  - 240a:aa78::/29
+  - 240a:aae8::/29
+  - 240a:ab48::/29
+  - 240a:ab58::/29
+  - 240a:ab88::/29
+  - 240a:abd8::/29
+  - 240a:abe8::/29
   - 240b:e008::/29
   - 240e:970::/29
   - 2001:250::/30
@@ -112368,11 +112400,58 @@ ip_cidr6_set:
   - 2408:8978::/30
   - 240a:4208::/30
   - 240a:42f8::/30
-  - 240a:a020::/30
   - 240a:a034::/30
+  - 240a:a0bc::/30
+  - 240a:a1b4::/30
+  - 240a:a1dc::/30
+  - 240a:a224::/30
+  - 240a:a298::/30
+  - 240a:a308::/30
+  - 240a:a318::/30
+  - 240a:a338::/30
+  - 240a:a39c::/30
+  - 240a:a3ec::/30
+  - 240a:a3f0::/30
+  - 240a:a43c::/30
+  - 240a:a454::/30
+  - 240a:a46c::/30
+  - 240a:a480::/30
+  - 240a:a4ac::/30
+  - 240a:a504::/30
+  - 240a:a510::/30
+  - 240a:a528::/30
+  - 240a:a550::/30
+  - 240a:a558::/30
+  - 240a:a560::/30
+  - 240a:a568::/30
+  - 240a:a58c::/30
+  - 240a:a598::/30
+  - 240a:a5b4::/30
+  - 240a:a5c4::/30
+  - 240a:a5fc::/30
+  - 240a:a600::/30
+  - 240a:a698::/30
+  - 240a:a6e8::/30
+  - 240a:a6fc::/30
+  - 240a:a70c::/30
+  - 240a:a724::/30
+  - 240a:a750::/30
+  - 240a:a798::/30
+  - 240a:a7b0::/30
+  - 240a:a7d4::/30
   - 240a:a80c::/30
   - 240a:a818::/30
   - 240a:a834::/30
+  - 240a:aa18::/30
+  - 240a:aa60::/30
+  - 240a:aa70::/30
+  - 240a:aae0::/30
+  - 240a:ab44::/30
+  - 240a:ab50::/30
+  - 240a:aba0::/30
+  - 240a:abac::/30
+  - 240a:abd0::/30
+  - 240a:abe0::/30
   - 240b:e004::/30
   - 240e:978::/30
   - 2a04:3e04::/30
@@ -112466,12 +112545,59 @@ ip_cidr6_set:
   - 240a:4242::/31
   - 240a:a008::/31
   - 240a:a00c::/31
-  - 240a:a024::/31
   - 240a:a032::/31
+  - 240a:a0ba::/31
+  - 240a:a1b0::/31
+  - 240a:a1d8::/31
+  - 240a:a222::/31
+  - 240a:a29c::/31
+  - 240a:a30c::/31
+  - 240a:a31e::/31
+  - 240a:a33e::/31
+  - 240a:a39a::/31
+  - 240a:a3ea::/31
+  - 240a:a3f4::/31
+  - 240a:a3fa::/31
+  - 240a:a3fe::/31
+  - 240a:a438::/31
+  - 240a:a452::/31
+  - 240a:a468::/31
+  - 240a:a4aa::/31
+  - 240a:a500::/31
+  - 240a:a516::/31
+  - 240a:a52e::/31
+  - 240a:a556::/31
+  - 240a:a55c::/31
+  - 240a:a566::/31
+  - 240a:a56c::/31
+  - 240a:a58a::/31
+  - 240a:a59c::/31
+  - 240a:a5b2::/31
+  - 240a:a5c2::/31
+  - 240a:a5f8::/31
+  - 240a:a606::/31
+  - 240a:a69c::/31
+  - 240a:a6fa::/31
+  - 240a:a70a::/31
+  - 240a:a720::/31
+  - 240a:a754::/31
+  - 240a:a79c::/31
+  - 240a:a7b6::/31
+  - 240a:a7d0::/31
   - 240a:a800::/31
   - 240a:a804::/31
   - 240a:a80a::/31
   - 240a:a81c::/31
+  - 240a:aa1e::/31
+  - 240a:aa66::/31
+  - 240a:aa74::/31
+  - 240a:ab40::/31
+  - 240a:ab56::/31
+  - 240a:ab80::/31
+  - 240a:ab84::/31
+  - 240a:aba4::/31
+  - 240a:abd6::/31
+  - 240a:abe4::/31
   - 240b:e002::/31
   - 240e:97e::/31
   - 2a04:3e02::/31
@@ -112681,10 +112807,65 @@ ip_cidr6_set:
   - 2409:2002::/32
   - 240a:a00a::/32
   - 240a:a00f::/32
-  - 240a:a026::/32
   - 240a:a031::/32
+  - 240a:a0b8::/32
+  - 240a:a1b3::/32
+  - 240a:a1db::/32
+  - 240a:a220::/32
+  - 240a:a29f::/32
+  - 240a:a30e::/32
+  - 240a:a31c::/32
+  - 240a:a33d::/32
+  - 240a:a398::/32
+  - 240a:a3e8::/32
+  - 240a:a3f7::/32
+  - 240a:a3f8::/32
+  - 240a:a3fc::/32
+  - 240a:a43a::/32
+  - 240a:a451::/32
+  - 240a:a46a::/32
+  - 240a:a485::/32
+  - 240a:a486::/32
+  - 240a:a4a9::/32
+  - 240a:a502::/32
+  - 240a:a514::/32
+  - 240a:a52d::/32
+  - 240a:a555::/32
+  - 240a:a55f::/32
+  - 240a:a565::/32
+  - 240a:a56f::/32
+  - 240a:a588::/32
+  - 240a:a59e::/32
+  - 240a:a5b1::/32
+  - 240a:a5c1::/32
+  - 240a:a5fa::/32
+  - 240a:a604::/32
+  - 240a:a69f::/32
+  - 240a:a6ed::/32
+  - 240a:a6ef::/32
+  - 240a:a6f8::/32
+  - 240a:a708::/32
+  - 240a:a723::/32
+  - 240a:a757::/32
+  - 240a:a79e::/32
+  - 240a:a7b4::/32
+  - 240a:a7d2::/32
   - 240a:a807::/32
   - 240a:a833::/32
+  - 240a:aa1d::/32
+  - 240a:aa64::/32
+  - 240a:aa76::/32
+  - 240a:aae5::/32
+  - 240a:aae7::/32
+  - 240a:ab42::/32
+  - 240a:ab54::/32
+  - 240a:ab82::/32
+  - 240a:ab86::/32
+  - 240a:aba6::/32
+  - 240a:aba8::/32
+  - 240a:abaa::/32
+  - 240a:abd4::/32
+  - 240a:abe6::/32
   - 240b:e001::/32
   - 240b:e010::/32
   - 240e:97c::/32
@@ -113297,7 +113478,6 @@ ip_cidr6_set:
   - 2408:8a06::/47
   - 2408:8a06:100::/47
   - 2409:2003::/47
-  - 240a:a027:2::/47
   - 240e:97d:8002::/47
   - 2620:57:4004::/47
   - 2a04:3e00:2::/47
@@ -113515,7 +113695,6 @@ ip_cidr6_set:
   - 240a:40c3:c240::/48
   - 240a:6001::/48
   - 240a:a00e::/48
-  - 240a:a027:1::/48
   - 240e:97d:8001::/48
   - 2605:9d80:8001::/48
   - 2605:9d80:8011::/48
