@@ -12,14 +12,16 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SOURCES = [
-    ("surge", "https://raw.githubusercontent.com/axtyet/Luminous/main/Repcz/Surge/Module/Kelee/Pinterest_remove_ads.sgmodule"),
-    ("surge", "https://raw.githubusercontent.com/ifflagged/Romeo/main/Modules/Surge/Kelee/Pinterest_remove_ads.sgmodule"),
+    # 2026-12-27：axtyet/Luminous 目录改版（Surge 源没了，只剩 upstream/Kelee/lpx），
+    # ifflagged/Romeo 改名 Romeo-has-been-restricted 且 Surge 版被清空（只剩 Loon），
+    # 三条老镜像 404，这里改指向现存的有效源。
+    ("loon", "https://raw.githubusercontent.com/axtyet/Luminous/main/upstream/Kelee/lpx/Pinterest_remove_ads.lpx"),
+    ("loon", "https://raw.githubusercontent.com/ifflagged/Romeo-has-been-restricted/main/Modules/Loon/Kelee/Pinterest_remove_ads.lpx"),
     ("surge", "https://raw.githubusercontent.com/bunizao/Mirrored/main/Chores/sgmodule/Pinterest_remove_ads.sgmodule"),
-    ("loon", "https://raw.githubusercontent.com/ifflagged/Romeo/main/Modules/Loon/Kelee/Pinterest_remove_ads.lpx"),
     ("loon", "https://raw.githubusercontent.com/fkingikelee/fkikelee/main/lpx/Pinterest_remove_ads.lpx"),
 ]
 SURGE_JQ = re.compile(r"^http-response-jq\s+(\S+)\s+'([^']*)'\s*$")
-LOON_JQ = re.compile(r'response\s+if\s+\$\{url\}\s*~=\s*/(.+?)/[a-z]*\s+then\s+response\.json\.jq\("([^"]*)"\)')
+LOON_JQ = re.compile(r'response\s+if\s+\$\{url\}\s*~=\s*/(.+?)/[a-z]*\s+then\s+response\.json\.jq\("((?:[^"\\]|\\.)*)"\)')
 EXPECTED = [
     r"^https://api\.pinterest\.com/v\d+/feeds/home/\?",
     r"^https://api\.pinterest\.com/v\d+/pins/\d+/related/modules/\?",
@@ -40,13 +42,16 @@ def parse(text):
         match = SURGE_JQ.match(s) or LOON_JQ.search(s)
         if match:
             paths.append(match.group(1))
-            filters.append(match.group(2))
+            # Loon 会把 jq 字符串里的引号转义成 \"，还原后再与 FILTER 白名单核对。
+            filters.append(re.sub(r"\\(.)", r"\1", match.group(2)))
     return paths, filters
 
 
 def native_match(upstream):
     """将上游 HTTPS regex 规范为 Egern response_jq 的完整 URL regex。"""
     p = upstream.replace(r"\/", "/")
+    # 上游新增的 (?i) 前缀只是声明大小写不敏感；Egern 这里按 EXPECTED 逐字白名单核对，去掉前缀再比对。
+    p = re.sub(r"^\(\?i\)", "", p)
     # 上游用 v\d 表示版本；原生模块沿用已发布模块的 v\d+ 规范，覆盖多位 API 版本而不改变路径族。
     p = p.replace(r"/v\d/", r"/v\d+/")
     if not p.startswith("^https://"):

@@ -17,8 +17,8 @@ Egern → 工具 → 模块 → `+` → 粘贴地址 → 保存。
 
 1. 依次尝试上游的 Surge / Loon 源（多个镜像，第一个成功的为准）；
 2. 解析其中的 `http-response-jq`（Surge）与 `response if ${url} ~= /…/ then response.json.jq(…)`（Loon）规则；
-3. 把「路径白名单 + `.data |= map(select(.is_promoted == false …))`」等价翻译成 Egern 的 `http_response` 脚本；
-4. 重新生成 `pinterest.js` 与 `pinterest.yaml`，内容没变就不提交。
+3. 把「路径白名单 + `.data |= map(select(.is_promoted == false …))`」等价翻译成 Egern 的 `response_jq` body_rewrites；
+4. 重新生成 `pinterest.yaml`（`pinterest.js` 是历史文件，`sync.py` 不再改写），内容没变就不提交。
 
 所以上游改了接口路径，这边**下一天自动跟上**，不用手动改代码。
 
@@ -39,7 +39,7 @@ pin 详情页下方的「更多类似内容」有时会一直显示灰色骨架�
 ## 文件
 
 - `pinterest.yaml` —— 模块本体（由 `sync.py` 生成）
-- `pinterest.js` —— Egern `http_response` 脚本（由 `sync.py` 生成，请勿手改）
+- `pinterest.js` —— 旧订阅仍在用的 `http_response` 脚本（历史文件，`sync.py` 不再改写它）
 - `sync.py` —— 拉上游 + 等价翻译 + 落盘
 - `icon.png` —— 图标
 
@@ -50,4 +50,4 @@ http-response-jq ^https:\/\/api\.pinterest\.com\/v\d\/feeds\/home\/\? '.data |= 
 http-response-jq ^https:\/\/api\.pinterest\.com\/v\d\/pins\/\d+\/related\/modules\/\? 同上
 ```
 
-镜像：`axtyet/Luminous`、`ifflagged/Romeo`、`bunizao/Mirrored`、`fkingikelee/fkikelee`。
+镜像（2026-12-27 核对）：`axtyet/Luminous`（`upstream/Kelee/lpx`）、`ifflagged/Romeo-has-been-restricted`（`Modules/Loon/Kelee`）、`bunizao/Mirrored`、`fkingikelee/fkikelee`。
