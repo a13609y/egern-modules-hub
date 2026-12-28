@@ -5,9 +5,9 @@
   "upstream": {
     "IBL3ND/js": {
       "branch": "main",
-      "commit": "02afda66c51fab1ed652c320905b370b3a774ca6",
+      "commit": "58eccbb988de0e5a215de55507c7594fe53c4fd7",
       "resolved_by": "api:repos/IBL3ND/js/commits/main",
-      "committed_at": "2026-12-23T09:43:36Z",
+      "committed_at": "2026-12-27T14:38:53Z",
       "files": [
         {
           "path": "YT-CC-ASR-Auto.js",
@@ -28,14 +28,14 @@
     },
     "IBL3ND/module": {
       "branch": "main",
-      "commit": "c691dbc823119b2ea857f37080d258f40e5abe90",
+      "commit": "49dad8eff9575095b76cc55c00786cab27464580",
       "resolved_by": "api:repos/IBL3ND/module/commits/main",
-      "committed_at": "2026-12-24T23:27:28Z",
+      "committed_at": "2026-12-28T04:13:54Z",
       "files": [
         {
           "path": "Egern-YouTube.yaml",
-          "bytes": 9817,
-          "sha256": "7abbdd17d7c0493cd75ed3afc01bccc45b14605a4eaa453fd669aea6753e0234"
+          "bytes": 9837,
+          "sha256": "32cab7afc1579c2dd922975187d92f1970d6fdc91aa92a1096d4d13890f8e662"
         }
       ]
     }
@@ -47,19 +47,19 @@
   },
   "outputs": {
     "youtube-dual-subs.js": {
-      "sha256": "4699da3fda7907192e5f5261073e6deb6d32fd26b9a6b89eade9f7a9b8973d79",
+      "sha256": "b1e95c512f60a3499a841b7852f1d725ad23c7f9d788383ab230f6d091184a2a",
       "bytes": 36029
     },
     "youtube-request.js": {
-      "sha256": "a271a7f27f9af690b0f4c30187d6ea577959b1427ebc1b1a2effd8dcc914f72e",
+      "sha256": "834c95d2df15faf010010663ae862110e385d13b2730a11929a9af2031c1e5c2",
       "bytes": 33951
     },
     "youtube-response.js": {
-      "sha256": "92eeb6b556471f7b6016fc565379f2f6a84ffbb8186f1d84c0ba43be62382bab",
+      "sha256": "dfcf041eff3883a8221cdff45ad85cd8054dc04b2bb2ea78b8d6e58925303534",
       "bytes": 151373
     },
     "youtube.yaml": {
-      "sha256": "0a0c062e0114954fcfd14f0ad162ec88ecd10c4c5239fc1a723e9f2854621a4c",
+      "sha256": "554d6460941caf8c06a34494975c72ec7ddc4d3dd3273a2b4519551c06ca88dd",
       "bytes": 10995
     }
   }
