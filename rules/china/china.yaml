@@ -2,8 +2,8 @@
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 口径：中国大陆；v2fly 标 @!cn 的海外站（felix 同名的也剔除）不进直连
-# 后缀 108066 / 精确 6 / 关键词 0 / 正则 3
-# IPv4 4109 段 / IPv6 1289 段
+# 后缀 108081 / 精确 6 / 关键词 0 / 正则 3
+# IPv4 4106 段 / IPv6 1290 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
 no_resolve: true
@@ -10506,6 +10506,10 @@ domain_suffix_set:
   - allrace.com
   - allred.vip
   - allsafeip.com
+  - allsaints.group
+  - allsaints.site
+  - allsaints.tv
+  - allsaintsm.com
   - allsaintsmusic.com
   - allschool.com
   - allschoolcdn.com
@@ -11738,6 +11742,9 @@ domain_suffix_set:
   - aso114.com
   - aso120.com
   - asoasm.com
+  - asofme.com
+  - asofone.com
+  - asofone.xyz
   - asosde.com
   - asosoaiid.com
   - asp168.com
@@ -12601,6 +12608,7 @@ domain_suffix_set:
   - baiduxiaodai.com
   - baiduxiaoshuo.com
   - baiduyangguang.org
+  - baiduyijian.com
   - baiduyun.com
   - baiduyun.wiki
   - baiduyuncdn.com
@@ -17961,6 +17969,7 @@ domain_suffix_set:
   - cddscj.com
   - cddsgk.com
   - cddwlkj.com
+  - cddyjy.com
   - cdeaa.com
   - cdedu.com
   - cdeledu.com
@@ -18696,6 +18705,7 @@ domain_suffix_set:
   - cgris.net
   - cgrpark.com
   - cgrzzl.com
+  - cgsan.com
   - cgsec.com
   - cgsfusion.com
   - cgsoft.net
@@ -25106,6 +25116,7 @@ domain_suffix_set:
   - cys.world
   - cysq.com
   - cystool.com
+  - cysuo.com
   - cyswkj.com
   - cyswxa.com
   - cysy-cn.com
@@ -28255,6 +28266,7 @@ domain_suffix_set:
   - doubanio.com
   - doubao-dev.com
   - doubao.com
+  - doubao.link
   - doubaoapps.com
   - doubaocdn.com
   - doubaozhidao.com
@@ -54953,6 +54965,7 @@ domain_suffix_set:
   - kdclub.net
   - kdcnu.com
   - kdf.ink
+  - kdgalaxy.com
   - kdgcsoft.com
   - kdhaf.com
   - kdhj-edu.net
@@ -71453,6 +71466,7 @@ domain_suffix_set:
   - qianwanku.com
   - qianwen.com
   - qianwenai.com
+  - qianwenaiapi.com
   - qianxiangbank.com
   - qianxibj.net
   - qianximiye.com
@@ -84822,6 +84836,7 @@ domain_suffix_set:
   - tencentcloudipv6.com
   - tencentcloudlab.com
   - tencentcloudlive.com
+  - tencentcloudmaas.com
   - tencentcloudmarket.com
   - tencentcloudmq.com
   - tencentcloudns.com
@@ -108985,6 +109000,7 @@ ip_cidr_set:
   - 210.72.0.0/17
   - 210.73.0.0/17
   - 211.90.0.0/17
+  - 211.91.0.0/17
   - 211.92.0.0/17
   - 211.93.0.0/17
   - 211.94.128.0/17
@@ -109155,7 +109171,6 @@ ip_cidr_set:
   - 210.77.192.0/18
   - 210.87.128.0/18
   - 211.90.128.0/18
-  - 211.91.0.0/18
   - 211.91.128.0/18
   - 211.92.128.0/18
   - 211.94.64.0/18
@@ -109386,7 +109401,6 @@ ip_cidr_set:
   - 210.77.128.0/19
   - 210.79.224.0/19
   - 211.90.224.0/19
-  - 211.91.64.0/19
   - 211.91.224.0/19
   - 211.92.192.0/19
   - 211.93.160.0/19
@@ -109671,7 +109685,6 @@ ip_cidr_set:
   - 210.74.0.0/20
   - 210.77.176.0/20
   - 211.90.192.0/20
-  - 211.91.96.0/20
   - 211.92.224.0/20
   - 211.93.128.0/20
   - 211.97.176.0/20
@@ -110016,7 +110029,6 @@ ip_cidr_set:
   - 210.192.96.0/21
   - 210.192.120.0/21
   - 211.90.216.0/21
-  - 211.91.120.0/21
   - 211.91.216.0/21
   - 211.93.144.0/21
   - 211.93.192.0/21
@@ -113424,6 +113436,7 @@ ip_cidr6_set:
   - 2408:8140:2000::/48
   - 2408:81a3:c800::/48
   - 2408:81a3:ca66::/48
+  - 2408:8a01:a0ff::/48
   - 2409:27fa::/48
   - 2409:27fa:f000::/48
   - 2409:27fb::/48
