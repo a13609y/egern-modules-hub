@@ -2,8 +2,8 @@
 # 自动生成，请勿手改。生成器：rules/china/sync.py
 # 上游：v2fly/domain-list-community · felixonmars/dnsmasq-china-list · gaoyifan/china-operator-ip
 # 口径：中国大陆；v2fly 标 @!cn 的海外站（felix 同名的也剔除）不进直连
-# 后缀 108081 / 精确 6 / 关键词 0 / 正则 3
-# IPv4 4102 段 / IPv6 1305 段
+# 后缀 108094 / 精确 6 / 关键词 0 / 正则 3
+# IPv4 4102 段 / IPv6 1312 段
 
 # IP 类规则只用「已知目的 IP」判断，不为了匹配而额外做一次 DNS 解析
 no_resolve: true
@@ -14340,6 +14340,7 @@ domain_suffix_set:
   - bigdatasafe.org
   - bigdatastudy.net
   - bigdatawuhan.com
+  - bigdataxy.com
   - bigddg.com
   - bige0.com
   - bigecko.com
@@ -17433,6 +17434,7 @@ domain_suffix_set:
   - cat898.com
   - catalike.com
   - catalyst-loading.com
+  - catarc.tech
   - catcat321.com
   - catchingdoll.com
   - catchyrime.com
@@ -31440,6 +31442,7 @@ domain_suffix_set:
   - ezhu.com
   - ezhun.com
   - ezhupei.com
+  - ezijing.com
   - eziot.com
   - ezjhw.com
   - ezlippi.com
@@ -47878,6 +47881,7 @@ domain_suffix_set:
   - iflyink.com
   - iflyiot.com
   - iflynote.com
+  - iflypix.com
   - iflyread.com
   - iflyrec.com
   - iflyresearch.com
@@ -54965,6 +54969,7 @@ domain_suffix_set:
   - kdclub.net
   - kdcnu.com
   - kdf.ink
+  - kdfpy.com
   - kdgalaxy.com
   - kdgcsoft.com
   - kdhaf.com
@@ -55407,6 +55412,8 @@ domain_suffix_set:
   - kingdee.com
   - kingdee.com.tw
   - kingdee.org
+  - kingdeect.com
+  - kingdeepay.com
   - kingdeestar.com
   - kingdeeyun.com
   - kingdelgc.com
@@ -62988,6 +62995,7 @@ domain_suffix_set:
   - mingjiudu.com
   - mingjuyoupin.com
   - minglian.com
+  - mingluji.com
   - minglunlaw.com
   - minglv.cc
   - minglv.com
@@ -81117,6 +81125,7 @@ domain_suffix_set:
   - spsicloudport.com
   - spsisctgroup.com
   - spsisncl.com
+  - spsspro.com
   - spst1.com
   - spst2.com
   - spsy.org
@@ -94857,6 +94866,7 @@ domain_suffix_set:
   - xfannix.com
   - xfaqwlw.com
   - xfb315.com
+  - xfb365.com
   - xfbst.com
   - xfcjn.com
   - xfcn.com
@@ -97918,6 +97928,7 @@ domain_suffix_set:
   - xundupdf.com
   - xunfan.net
   - xunfang.com
+  - xunfeihealthcare.com
   - xunfeivr.com
   - xunfeixxj.com
   - xungejiang.com
@@ -101181,6 +101192,7 @@ domain_suffix_set:
   - yonjan.com
   - yonkersz.com
   - yonlive.com
+  - yonsuite.com
   - yonthin.com
   - yonyou.com
   - yonyouaud.com
@@ -102456,6 +102468,7 @@ domain_suffix_set:
   - yundangnet.com
   - yundaomen.com
   - yundasys.com
+  - yundeeiot.com
   - yundianseo.com
   - yundiantech.com
   - yundingdun.com
@@ -110665,6 +110678,7 @@ ip_cidr_set:
   - 110.52.204.0/22
   - 110.76.156.0/22
   - 110.76.184.0/22
+  - 110.211.0.0/22
   - 111.223.12.0/22
   - 111.228.80.0/22
   - 111.235.156.0/22
@@ -111137,7 +111151,6 @@ ip_cidr_set:
   - 110.120.0.0/23
   - 110.120.8.0/23
   - 110.203.0.0/23
-  - 110.211.0.0/23
   - 111.235.164.0/23
   - 111.235.170.0/23
   - 111.235.172.0/23
@@ -112219,30 +112232,34 @@ ip_cidr6_set:
   - 240c:4000::/22
   - 240e:c00::/22
   - 2408:4200::/23
-  - 240a:a200::/23
   - 240a:aa00::/23
   - 240e:a00::/23
   - 2408:4100::/24
   - 240a:2000::/24
   - 240a:a100::/24
+  - 240a:a200::/24
   - 240a:a900::/24
   - 240e:800::/24
   - 2408:4080::/25
   - 240a:a080::/25
+  - 240a:a380::/25
   - 240a:a880::/25
   - 240e:980::/25
   - 2408:4040::/26
   - 240a:4280::/26
   - 240a:a040::/26
+  - 240a:a300::/26
   - 240a:a840::/26
   - 240e:900::/26
   - 2408:4020::/27
   - 240a:42c0::/27
+  - 240a:a360::/27
   - 240e:940::/27
   - 2400:dd00::/28
   - 2408:84f0::/28
   - 240a:42e0::/28
   - 240a:a010::/28
+  - 240a:a350::/28
   - 240e:960::/28
   - 2400:a980::/29
   - 2408:4008::/29
@@ -112257,6 +112274,7 @@ ip_cidr6_set:
   - 240a:a000::/29
   - 240a:a020::/29
   - 240a:a038::/29
+  - 240a:a348::/29
   - 240a:a810::/29
   - 240a:a838::/29
   - 240b:e008::/29
@@ -112314,6 +112332,7 @@ ip_cidr6_set:
   - 240a:4208::/30
   - 240a:42f8::/30
   - 240a:a034::/30
+  - 240a:a344::/30
   - 240a:a80c::/30
   - 240a:a818::/30
   - 240a:a834::/30
@@ -112411,6 +112430,7 @@ ip_cidr6_set:
   - 240a:a008::/31
   - 240a:a00c::/31
   - 240a:a032::/31
+  - 240a:a340::/31
   - 240a:a800::/31
   - 240a:a804::/31
   - 240a:a80a::/31
@@ -112624,6 +112644,7 @@ ip_cidr6_set:
   - 240a:a00a::/32
   - 240a:a00f::/32
   - 240a:a031::/32
+  - 240a:a342::/32
   - 240a:a807::/32
   - 240a:a833::/32
   - 240b:e001::/32
@@ -113310,7 +113331,6 @@ ip_cidr6_set:
   - 2400:b620::/48
   - 2400:b700::/48
   - 2400:be00::/48
-  - 2401:1200::/48
   - 2401:3480:2000::/48
   - 2401:5c20:10::/48
   - 2401:71c0::/48
