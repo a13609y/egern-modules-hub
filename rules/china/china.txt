@@ -1,6 +1,6 @@
 # 中国规则集（通用文本：DOMAIN-SUFFIX / DOMAIN / DOMAIN-KEYWORD / IP-CIDR / IP-CIDR6）
 # 自动生成，请勿手改。生成器：rules/china/sync.py
-# 后缀 108094 / 精确 6 / 关键词 0 / 正则 3 / IPv4 4102 / IPv6 1312
+# 后缀 108128 / 精确 6 / 关键词 0 / 正则 3 / IPv4 4106 / IPv6 1304
 # 文本版是 YAML 的子集：不含 domain_regex_set 的 3 条正则（DOMAIN-REGEX 仅 Clash/mihomo 语法，Surge/Loon 不支持；需要正则请用 china.yaml）
 
 DOMAIN-SUFFIX,0.zone
@@ -5848,6 +5848,7 @@ DOMAIN-SUFFIX,5ddd.com
 DOMAIN-SUFFIX,5dfp.com
 DOMAIN-SUFFIX,5dfsd2.com
 DOMAIN-SUFFIX,5dgz.com
+DOMAIN-SUFFIX,5dinc.com
 DOMAIN-SUFFIX,5ding.com
 DOMAIN-SUFFIX,5dmail.net
 DOMAIN-SUFFIX,5dplay.net
@@ -9016,6 +9017,7 @@ DOMAIN-SUFFIX,adutp.com
 DOMAIN-SUFFIX,advance.ai
 DOMAIN-SUFFIX,advanced-microsemi.com
 DOMAIN-SUFFIX,advanced-pneumatics.com
+DOMAIN-SUFFIX,advantagex.co
 DOMAIN-SUFFIX,advertcn.com
 DOMAIN-SUFFIX,adveteran.com
 DOMAIN-SUFFIX,advich.com
@@ -9159,6 +9161,7 @@ DOMAIN-SUFFIX,agel-tech.com
 DOMAIN-SUFFIX,agelocer.com
 DOMAIN-SUFFIX,agenge.com
 DOMAIN-SUFFIX,agenow.com
+DOMAIN-SUFFIX,agentos-worker.net
 DOMAIN-SUFFIX,agentscope.io
 DOMAIN-SUFFIX,agentyun.com
 DOMAIN-SUFFIX,agentzh.org
@@ -11865,6 +11868,7 @@ DOMAIN-SUFFIX,attomotion.com
 DOMAIN-SUFFIX,attop.com
 DOMAIN-SUFFIX,attri.mobi
 DOMAIN-SUFFIX,attribuly.com
+DOMAIN-SUFFIX,attrifytech.com
 DOMAIN-SUFFIX,atuoyi.com
 DOMAIN-SUFFIX,atwbz.com
 DOMAIN-SUFFIX,atyomi.com
@@ -14290,6 +14294,7 @@ DOMAIN-SUFFIX,bidianbao.com
 DOMAIN-SUFFIX,bidianer.com
 DOMAIN-SUFFIX,bidingxing.com
 DOMAIN-SUFFIX,bidizhaobiao.com
+DOMAIN-SUFFIX,bidmatrixdsp.com
 DOMAIN-SUFFIX,bidns.net
 DOMAIN-SUFFIX,bidtoolads.com
 DOMAIN-SUFFIX,biduo.cc
@@ -19437,6 +19442,7 @@ DOMAIN-SUFFIX,chiefmore.com
 DOMAIN-SUFFIX,chiefpharma.com
 DOMAIN-SUFFIX,chieftin.org
 DOMAIN-SUFFIX,chietom.com
+DOMAIN-SUFFIX,chiffonmai.cloud
 DOMAIN-SUFFIX,chihao.com
 DOMAIN-SUFFIX,chihealbio.com
 DOMAIN-SUFFIX,chiheba.com
@@ -23111,6 +23117,7 @@ DOMAIN-SUFFIX,comnergy.com
 DOMAIN-SUFFIX,comocloud.net
 DOMAIN-SUFFIX,compal.com
 DOMAIN-SUFFIX,companydns.com
+DOMAIN-SUFFIX,compass-fit.jp
 DOMAIN-SUFFIX,compassedu.hk
 DOMAIN-SUFFIX,compevt.com
 DOMAIN-SUFFIX,compgoo.com
@@ -29065,6 +29072,7 @@ DOMAIN-SUFFIX,dwyunparking.com
 DOMAIN-SUFFIX,dwywood.com
 DOMAIN-SUFFIX,dwywooden.com
 DOMAIN-SUFFIX,dwz.lc
+DOMAIN-SUFFIX,dwz0.cc
 DOMAIN-SUFFIX,dwzhs.com
 DOMAIN-SUFFIX,dwzjd.com
 DOMAIN-SUFFIX,dx-job.com
@@ -30661,6 +30669,7 @@ DOMAIN-SUFFIX,eoacc2.com
 DOMAIN-SUFFIX,eoacme-dev.com
 DOMAIN-SUFFIX,eoaluminium.com
 DOMAIN-SUFFIX,eobuwieplonline.com
+DOMAIN-SUFFIX,eodeliver.com
 DOMAIN-SUFFIX,eoeandroid.com
 DOMAIN-SUFFIX,eoemarket.com
 DOMAIN-SUFFIX,eoemarket.net
@@ -40601,6 +40610,7 @@ DOMAIN-SUFFIX,hainanlecheng.com
 DOMAIN-SUFFIX,hainanruiyuan.com
 DOMAIN-SUFFIX,hainanwangdai.com
 DOMAIN-SUFFIX,hainanyouxi.com
+DOMAIN-SUFFIX,hainanyuanyu.com
 DOMAIN-SUFFIX,hainanyuyue.com
 DOMAIN-SUFFIX,hainanzuojia.com
 DOMAIN-SUFFIX,hainawater.com
@@ -42066,6 +42076,7 @@ DOMAIN-SUFFIX,healthcareol.net
 DOMAIN-SUFFIX,healthcareyun.com
 DOMAIN-SUFFIX,healthcn.com
 DOMAIN-SUFFIX,healthjd.com
+DOMAIN-SUFFIX,healthlinkiot.com
 DOMAIN-SUFFIX,healthr.com
 DOMAIN-SUFFIX,healthybaike.com
 DOMAIN-SUFFIX,healthych.com
@@ -42619,6 +42630,7 @@ DOMAIN-SUFFIX,heytapdownload.com
 DOMAIN-SUFFIX,heytapimage.com
 DOMAIN-SUFFIX,heytapmobi.com
 DOMAIN-SUFFIX,heytapugc.com
+DOMAIN-SUFFIX,heytapvideomode.com
 DOMAIN-SUFFIX,heytea.com
 DOMAIN-SUFFIX,heythings-iot.com
 DOMAIN-SUFFIX,heytime.com
@@ -45489,6 +45501,7 @@ DOMAIN-SUFFIX,huayulandmarkhotel.com
 DOMAIN-SUFFIX,huayun.com
 DOMAIN-SUFFIX,huayunfl.com
 DOMAIN-SUFFIX,huayuzj.com
+DOMAIN-SUFFIX,huazan.com
 DOMAIN-SUFFIX,huazhangautomation.com
 DOMAIN-SUFFIX,huazhanggroup.com
 DOMAIN-SUFFIX,huazhen-gs.com
@@ -54786,6 +54799,7 @@ DOMAIN-SUFFIX,kanshuge.com
 DOMAIN-SUFFIX,kanshuhai.com
 DOMAIN-SUFFIX,kanshushi.com
 DOMAIN-SUFFIX,kansp.com
+DOMAIN-SUFFIX,kantai8.com
 DOMAIN-SUFFIX,kantao.net
 DOMAIN-SUFFIX,kantianqi.net
 DOMAIN-SUFFIX,kantsuu.com
@@ -57686,6 +57700,7 @@ DOMAIN-SUFFIX,leisoon.com
 DOMAIN-SUFFIX,leisu.com
 DOMAIN-SUFFIX,leisu123.com
 DOMAIN-SUFFIX,leisuapi.com
+DOMAIN-SUFFIX,leisudata.com
 DOMAIN-SUFFIX,leisurelypanda.com
 DOMAIN-SUFFIX,leitaibio.com
 DOMAIN-SUFFIX,leiting.com
@@ -62697,6 +62712,8 @@ DOMAIN-SUFFIX,micro-bridge.com
 DOMAIN-SUFFIX,micro-game-client.com
 DOMAIN-SUFFIX,micro-x.net
 DOMAIN-SUFFIX,microad-cn.com
+DOMAIN-SUFFIX,microad.jp
+DOMAIN-SUFFIX,microad.net
 DOMAIN-SUFFIX,microaiav.com
 DOMAIN-SUFFIX,microbeee.com
 DOMAIN-SUFFIX,microbell.com
@@ -63074,6 +63091,7 @@ DOMAIN-SUFFIX,minip-service.com
 DOMAIN-SUFFIX,minipacs.com
 DOMAIN-SUFFIX,miniprogramadmin.com
 DOMAIN-SUFFIX,minirizhi.com
+DOMAIN-SUFFIX,miniscloud.com
 DOMAIN-SUFFIX,minisforum.com
 DOMAIN-SUFFIX,minishops.co
 DOMAIN-SUFFIX,miniso.com
@@ -63928,6 +63946,7 @@ DOMAIN-SUFFIX,moxiu.net
 DOMAIN-SUFFIX,moxuangenet.com
 DOMAIN-SUFFIX,moyangmoyang.com
 DOMAIN-SUFFIX,moyann.com
+DOMAIN-SUFFIX,moyincloud.com
 DOMAIN-SUFFIX,moyoyo.com
 DOMAIN-SUFFIX,moypk.com
 DOMAIN-SUFFIX,moyubuluo.com
@@ -65093,6 +65112,7 @@ DOMAIN-SUFFIX,nasgetinfo.com
 DOMAIN-SUFFIX,nasimobi.com
 DOMAIN-SUFFIX,nasinet.com
 DOMAIN-SUFFIX,naslab.club
+DOMAIN-SUFFIX,nassch.com
 DOMAIN-SUFFIX,nastcorp.com
 DOMAIN-SUFFIX,nasuiyile.com
 DOMAIN-SUFFIX,nasyeo.com
@@ -65908,6 +65928,7 @@ DOMAIN-SUFFIX,nightcity.pub
 DOMAIN-SUFFIX,nightmare.press
 DOMAIN-SUFFIX,nihao.net
 DOMAIN-SUFFIX,nihaoafrica.org
+DOMAIN-SUFFIX,nihaocdn.com
 DOMAIN-SUFFIX,nihaodd.com
 DOMAIN-SUFFIX,nihaotv.net
 DOMAIN-SUFFIX,nihaotw.com
@@ -68705,6 +68726,7 @@ DOMAIN-SUFFIX,packetmania.net
 DOMAIN-SUFFIX,packsky.com
 DOMAIN-SUFFIX,packtom.com
 DOMAIN-SUFFIX,packty.com
+DOMAIN-SUFFIX,packyapi.com
 DOMAIN-SUFFIX,pacmantwo.com
 DOMAIN-SUFFIX,pacs-plus.com
 DOMAIN-SUFFIX,pactera.com
@@ -71912,6 +71934,7 @@ DOMAIN-SUFFIX,qingyun-it.com
 DOMAIN-SUFFIX,qingyun.com
 DOMAIN-SUFFIX,qingyuntrip.com
 DOMAIN-SUFFIX,qingyunzu.com
+DOMAIN-SUFFIX,qingyxr.com
 DOMAIN-SUFFIX,qingzhanshi.com
 DOMAIN-SUFFIX,qingzhicheng.com
 DOMAIN-SUFFIX,qingzhiwenku.com
@@ -74429,6 +74452,7 @@ DOMAIN-SUFFIX,roadqu.com
 DOMAIN-SUFFIX,roadsignads.com
 DOMAIN-SUFFIX,roadtoempress.com
 DOMAIN-SUFFIX,roadwaygroup.com
+DOMAIN-SUFFIX,roai.cloud
 DOMAIN-SUFFIX,roai.shop
 DOMAIN-SUFFIX,roaing.com
 DOMAIN-SUFFIX,robam.com
@@ -74762,6 +74786,7 @@ DOMAIN-SUFFIX,rtfzfl.com
 DOMAIN-SUFFIX,rthpc.com
 DOMAIN-SUFFIX,rtmap.com
 DOMAIN-SUFFIX,rtmobi.cc
+DOMAIN-SUFFIX,rtnsvc.com
 DOMAIN-SUFFIX,rtprc.org
 DOMAIN-SUFFIX,rtrrx.com
 DOMAIN-SUFFIX,rtsaas.com
@@ -77416,6 +77441,7 @@ DOMAIN-SUFFIX,shangluo.co
 DOMAIN-SUFFIX,shanglushan.com
 DOMAIN-SUFFIX,shanglv51.com
 DOMAIN-SUFFIX,shangnaxue.net
+DOMAIN-SUFFIX,shangou.com
 DOMAIN-SUFFIX,shangpin.com
 DOMAIN-SUFFIX,shangpinshou.com
 DOMAIN-SUFFIX,shangpo.com
@@ -84596,6 +84622,7 @@ DOMAIN-SUFFIX,tebie6.com
 DOMAIN-SUFFIX,tebiefuza.cloud
 DOMAIN-SUFFIX,tebiezhuan.com
 DOMAIN-SUFFIX,teboncapital.com
+DOMAIN-SUFFIX,tec-do.com
 DOMAIN-SUFFIX,tec73.com
 DOMAIN-SUFFIX,tecbbs.com
 DOMAIN-SUFFIX,tecenet.com
@@ -85475,6 +85502,7 @@ DOMAIN-SUFFIX,tianhejiayi.com
 DOMAIN-SUFFIX,tianheoil.com
 DOMAIN-SUFFIX,tianhepiano.com
 DOMAIN-SUFFIX,tianheplaza.com
+DOMAIN-SUFFIX,tianheshiye.com
 DOMAIN-SUFFIX,tianhetech.com
 DOMAIN-SUFFIX,tianhongchina.com
 DOMAIN-SUFFIX,tianhonglaser.com
@@ -92795,6 +92823,7 @@ DOMAIN-SUFFIX,wkddkyy.com
 DOMAIN-SUFFIX,wkdimg.com
 DOMAIN-SUFFIX,wkdty.com
 DOMAIN-SUFFIX,wkepu.com
+DOMAIN-SUFFIX,wkfm.net
 DOMAIN-SUFFIX,wkhub.com
 DOMAIN-SUFFIX,wkimg.com
 DOMAIN-SUFFIX,wklken.me
@@ -95278,6 +95307,7 @@ DOMAIN-SUFFIX,xianxwzj.com
 DOMAIN-SUFFIX,xianyang888.com
 DOMAIN-SUFFIX,xianyongyong.com
 DOMAIN-SUFFIX,xianyouhe.com
+DOMAIN-SUFFIX,xianyu.com
 DOMAIN-SUFFIX,xianyuange.com
 DOMAIN-SUFFIX,xianyudanji.net
 DOMAIN-SUFFIX,xianyugame.com
@@ -95599,6 +95629,7 @@ DOMAIN-SUFFIX,xiaopaitech.com
 DOMAIN-SUFFIX,xiaopaotec.com
 DOMAIN-SUFFIX,xiaopeiqing.com
 DOMAIN-SUFFIX,xiaopeng.com
+DOMAIN-SUFFIX,xiaopeng.link
 DOMAIN-SUFFIX,xiaophy.com
 DOMAIN-SUFFIX,xiaopi.com
 DOMAIN-SUFFIX,xiaopinchuxing.com
@@ -102599,6 +102630,7 @@ DOMAIN-SUFFIX,yunmengdata.com
 DOMAIN-SUFFIX,yunmianqian.com
 DOMAIN-SUFFIX,yunmoseo.com
 DOMAIN-SUFFIX,yunmoxing.com
+DOMAIN-SUFFIX,yunmu.plus
 DOMAIN-SUFFIX,yunn-tech.com
 DOMAIN-SUFFIX,yunna.me
 DOMAIN-SUFFIX,yunnan.vip
@@ -103072,6 +103104,7 @@ DOMAIN-SUFFIX,yxt.com
 DOMAIN-SUFFIX,yxtidc.com
 DOMAIN-SUFFIX,yxtk.xyz
 DOMAIN-SUFFIX,yxttzb.com
+DOMAIN-SUFFIX,yxtv.online
 DOMAIN-SUFFIX,yxtvg.com
 DOMAIN-SUFFIX,yxuankeji.com
 DOMAIN-SUFFIX,yxun.net
@@ -106835,6 +106868,7 @@ DOMAIN-SUFFIX,zmnedu.com
 DOMAIN-SUFFIX,zmnh.com
 DOMAIN-SUFFIX,zmnjtwx.com
 DOMAIN-SUFFIX,zmnoa.com
+DOMAIN-SUFFIX,zmoyun.com
 DOMAIN-SUFFIX,zmpal.com
 DOMAIN-SUFFIX,zmqdez.ru
 DOMAIN-SUFFIX,zmqh.com
@@ -111453,6 +111487,10 @@ IP-CIDR,223.122.6.0/23,no-resolve
 IP-CIDR,223.122.14.0/23,no-resolve
 IP-CIDR,223.122.18.0/23,no-resolve
 IP-CIDR,223.122.26.0/23,no-resolve
+IP-CIDR,223.123.50.0/23,no-resolve
+IP-CIDR,223.123.52.0/23,no-resolve
+IP-CIDR,223.123.68.0/23,no-resolve
+IP-CIDR,223.123.122.0/23,no-resolve
 IP-CIDR,223.123.180.0/23,no-resolve
 IP-CIDR,223.123.198.0/23,no-resolve
 IP-CIDR,223.123.206.0/23,no-resolve
@@ -112215,34 +112253,30 @@ IP-CIDR6,240a:ac00::/22,no-resolve
 IP-CIDR6,240c:4000::/22,no-resolve
 IP-CIDR6,240e:c00::/22,no-resolve
 IP-CIDR6,2408:4200::/23,no-resolve
+IP-CIDR6,240a:a200::/23,no-resolve
 IP-CIDR6,240a:aa00::/23,no-resolve
 IP-CIDR6,240e:a00::/23,no-resolve
 IP-CIDR6,2408:4100::/24,no-resolve
 IP-CIDR6,240a:2000::/24,no-resolve
 IP-CIDR6,240a:a100::/24,no-resolve
-IP-CIDR6,240a:a200::/24,no-resolve
 IP-CIDR6,240a:a900::/24,no-resolve
 IP-CIDR6,240e:800::/24,no-resolve
 IP-CIDR6,2408:4080::/25,no-resolve
 IP-CIDR6,240a:a080::/25,no-resolve
-IP-CIDR6,240a:a380::/25,no-resolve
 IP-CIDR6,240a:a880::/25,no-resolve
 IP-CIDR6,240e:980::/25,no-resolve
 IP-CIDR6,2408:4040::/26,no-resolve
 IP-CIDR6,240a:4280::/26,no-resolve
 IP-CIDR6,240a:a040::/26,no-resolve
-IP-CIDR6,240a:a300::/26,no-resolve
 IP-CIDR6,240a:a840::/26,no-resolve
 IP-CIDR6,240e:900::/26,no-resolve
 IP-CIDR6,2408:4020::/27,no-resolve
 IP-CIDR6,240a:42c0::/27,no-resolve
-IP-CIDR6,240a:a360::/27,no-resolve
 IP-CIDR6,240e:940::/27,no-resolve
 IP-CIDR6,2400:dd00::/28,no-resolve
 IP-CIDR6,2408:84f0::/28,no-resolve
 IP-CIDR6,240a:42e0::/28,no-resolve
 IP-CIDR6,240a:a010::/28,no-resolve
-IP-CIDR6,240a:a350::/28,no-resolve
 IP-CIDR6,240e:960::/28,no-resolve
 IP-CIDR6,2400:a980::/29,no-resolve
 IP-CIDR6,2408:4008::/29,no-resolve
@@ -112257,7 +112291,6 @@ IP-CIDR6,240a:42f0::/29,no-resolve
 IP-CIDR6,240a:a000::/29,no-resolve
 IP-CIDR6,240a:a020::/29,no-resolve
 IP-CIDR6,240a:a038::/29,no-resolve
-IP-CIDR6,240a:a348::/29,no-resolve
 IP-CIDR6,240a:a810::/29,no-resolve
 IP-CIDR6,240a:a838::/29,no-resolve
 IP-CIDR6,240b:e008::/29,no-resolve
@@ -112315,7 +112348,6 @@ IP-CIDR6,2408:8978::/30,no-resolve
 IP-CIDR6,240a:4208::/30,no-resolve
 IP-CIDR6,240a:42f8::/30,no-resolve
 IP-CIDR6,240a:a034::/30,no-resolve
-IP-CIDR6,240a:a344::/30,no-resolve
 IP-CIDR6,240a:a80c::/30,no-resolve
 IP-CIDR6,240a:a818::/30,no-resolve
 IP-CIDR6,240a:a834::/30,no-resolve
@@ -112413,7 +112445,6 @@ IP-CIDR6,240a:4242::/31,no-resolve
 IP-CIDR6,240a:a008::/31,no-resolve
 IP-CIDR6,240a:a00c::/31,no-resolve
 IP-CIDR6,240a:a032::/31,no-resolve
-IP-CIDR6,240a:a340::/31,no-resolve
 IP-CIDR6,240a:a800::/31,no-resolve
 IP-CIDR6,240a:a804::/31,no-resolve
 IP-CIDR6,240a:a80a::/31,no-resolve
@@ -112627,7 +112658,6 @@ IP-CIDR6,2409:2002::/32,no-resolve
 IP-CIDR6,240a:a00a::/32,no-resolve
 IP-CIDR6,240a:a00f::/32,no-resolve
 IP-CIDR6,240a:a031::/32,no-resolve
-IP-CIDR6,240a:a342::/32,no-resolve
 IP-CIDR6,240a:a807::/32,no-resolve
 IP-CIDR6,240a:a833::/32,no-resolve
 IP-CIDR6,240b:e001::/32,no-resolve
