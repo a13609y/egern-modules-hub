@@ -4,6 +4,21 @@ import { createHash } from 'node:crypto';
 import capture from './alittle-checkin-capture.mjs';
 import checkin from './alittle-checkin.mjs';
 
+// 冻结「今天」：补签类用例的月历夹具用的是「本月 01 / 02 号」和「今天 - 2 天」，
+// 真实日期落在月初 1、2 号时，本月根本没有比今天更早的漏签日，脚本正确地不补签
+// （输出「本月无需补签」），夹具却期望补签 → 假红（2027-01-01 的发布前门禁即如此）。
+// 这里把没有参数的 new Date() / Date.now() 固定到 2026-12-10 10:00 本地时间，
+// 带参数的 new Date(y, m, d) 照常走真实 Date，整份行为测试与运行日期无关。
+const REAL_DATE = Date;
+const FIXED_NOW = new REAL_DATE(2026, 11, 10, 10, 0, 0).getTime();
+class FrozenDate extends REAL_DATE {
+  constructor(...args) {
+    if (args.length === 0) { super(FIXED_NOW); } else { super(...args); }
+  }
+  static now() { return FIXED_NOW; }
+}
+globalThis.Date = FrozenDate;
+
 let pass = 0;
 let fail = 0;
 const check = (name, cond, extra) => {
