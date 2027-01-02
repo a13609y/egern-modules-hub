@@ -1,6 +1,6 @@
 # 自动生成：python3 rules/youtube/sync.py；上游按本 run 解析到的最新 main 提交取快照
 #   IBL3ND/module @ f65ae14505da460056969d39dd0fc1c91d336b3c（f65ae145）
-#   IBL3ND/js     @ 3861ca743fd05c4f30b64664df33fe1124f23ef3（3861ca74）
+#   IBL3ND/js     @ 363837f3dd240caac35c55a1f6ef623c43d15987（363837f3）
 # 精确锁定的 repo/commit/path/sha256 见同目录 SOURCE.lock（每次上游一变就自动变更）。
 # 请勿手改本文件；改生成逻辑请改 sync.py，每日 GitHub Actions 会重新解析上游 main 并覆盖本文件。
 # 许可：含源自 Apache-2.0 项目的内容（Maasea/sgmodule → gholts）；IBL3ND/* 两仓均无 LICENSE，
@@ -23,7 +23,7 @@ description: 'YouTube 去广告、后台播放、画中画、最高画质与原�
 
   去广告重写、QUIC 屏蔽、双语字幕不在开关范围内，启用模块即生效。
 
-  上游：IBL3ND/module@f65ae145 · IBL3ND/js@3861ca74 · 原始来源 Maasea（Apache-2.0）→ gholts。'
+  上游：IBL3ND/module@f65ae145 · IBL3ND/js@363837f3 · 原始来源 Maasea（Apache-2.0）→ gholts。'
 author: Maasea, gholts, IBL3ND（Egern 原生化与整合：a13609y/egern-modules-hub）
 homepage: https://github.com/a13609y/egern-modules-hub/tree/main/rules/youtube
 icon: play.rectangle.fill
